@@ -1,0 +1,53 @@
+"""Own a disposable Skydive test workspace for one command or test suite."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def composer(work):
+    electron = Path(os.environ.get("SKYDIVE_TEST_ELECTRON") or HERE.parents[2] / "node_modules/electron/dist/electron")
+    if not electron.is_absolute() or not electron.is_file():
+        raise SystemExit("Set SKYDIVE_TEST_ELECTRON to the absolute path of a trusted Electron executable.")
+    run = work / "run"
+    run.mkdir(mode=0o700)
+    env = dict(PATH="/usr/bin:/bin", LANG="C.UTF-8", HOME=str(work),
+               TMPDIR=str(work), XDG_RUNTIME_DIR=str(run))
+    helper = Path("/opt/google/chrome/chrome-sandbox")
+    if helper.is_file() and helper.stat().st_uid == 0 and helper.stat().st_mode & 0o4000:
+        env["CHROME_DEVEL_SANDBOX"] = str(helper)
+    return subprocess.run(["/usr/bin/xvfb-run", "-a", "-s", "-screen 0 1200x900x24 -nolisten tcp",
+                           "/usr/bin/dbus-run-session", "--", electron, HERE / "verify-composer.cjs"],
+                          env=env, timeout=45).returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ram", action="store_true", help="use /dev/shm for short-lived media builds")
+    parser.add_argument("action", choices=("composer", "video", "run"))
+    parser.add_argument("args", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if bool(args.args) != (args.action == "run"):
+        parser.error("Only run takes a command")
+    # The caller never supplies a directory to clean. Only an exclusively
+    # created child is disposable, including when an inner command fails.
+    parent = "/dev/shm" if args.ram else None
+    with tempfile.TemporaryDirectory(prefix="skydive-test-", dir=parent) as folder:
+        work = Path(folder).resolve()
+        if args.action == "composer":
+            return composer(work)
+        if args.action == "video":
+            for action in ("fetch", "build", "test", "transport", "av", "playback", "session"):
+                result = subprocess.run([HERE / "run-native-video", action, work])
+                if result.returncode:
+                    return result.returncode
+            return 0
+        env = dict(os.environ, TMPDIR=str(work), SKYDIVE_TEST_DIR=str(work))
+        return subprocess.run(args.args, env=env).returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

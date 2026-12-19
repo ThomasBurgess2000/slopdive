@@ -1,0 +1,51 @@
+#!/usr/bin/python3 -B
+"""Start a new private display. Do not inherit host session variables."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+folder = Path(__file__).resolve().parent
+cua = folder.parent / "linux-computer-use"
+native = sys.argv[1:] in (["--native-managed"], ["--native-session"])
+local_media = sys.argv[1:] == ["--local-media"]
+if not native and not (cua / "linux_cua.py").is_file():
+    raise SystemExit("Missing the Condux Linux computer-use driver")
+
+if sys.argv[1:] not in ([], ["--managed"]) and not native and not local_media:
+    raise SystemExit("Usage: run [--managed | --native-managed | --native-session | --local-media]")
+
+with tempfile.TemporaryDirectory(prefix="condux-display-proof-", dir="/tmp") as root:
+    env = dict(
+        PATH="/usr/bin:/bin", HOME=root, TMPDIR=root, XDG_RUNTIME_DIR=root,
+        XDG_SESSION_TYPE="x11", GDK_BACKEND="x11", GIO_USE_VFS="local",
+        GSETTINGS_BACKEND="memory", LANG="C.UTF-8", GTK_USE_PORTAL="0",
+        NO_AT_BRIDGE="0", CONDUX_CUA_LOG_STDERR="0", GST_REGISTRY_UPDATE="no",
+        CONDUX_CUA_SOURCE=str(cua),
+    )
+    peer = ["/usr/bin/python3", "-B", str(folder / "probe.py"), *sys.argv[1:]]
+    if native or local_media:
+        env["ALSA_CONFIG_PATH"] = f"{root}/virtual-pcm.conf"
+    if local_media:
+        peer = ["/usr/bin/python3", "-B", str(folder / "local-media.py")]
+    if native:
+        peer = ["/native-video", "--session" if sys.argv[1] == "--native-session" else "--managed"]
+    command = [
+        "/usr/bin/xvfb-run", "-a", "-e", f"{root}/xvfb.log", "-s",
+        "-screen 0 640x360x24 -extension GLX -nolisten tcp" + (" -noreset" if native else ""),
+        *([] if native else ["/usr/bin/dbus-run-session", "--"]), "/usr/bin/timeout",
+        # Managed launch already has a detached process group. Do not let
+        # timeout move the media probe out of the controller's signal group.
+        *(["--foreground"] if sys.argv[1:] else []), "--kill-after=1s", "23s",
+        *peer,
+    ]
+    if sys.argv[1:]:
+        from supervise import supervise
+        result = supervise("peer", command, env=env, cwd=folder)
+    else:
+        result = subprocess.run(command, env=env, cwd=folder)
+    if result.returncode:
+        log = Path(root) / "xvfb.log"
+        if log.is_file():
+            print(log.read_text(errors="replace")[-2000:], file=sys.stderr)
+    raise SystemExit(result.returncode)

@@ -1,0 +1,138 @@
+"""Exercise actual GTK mouse hit-testing on a private Xvfb display only."""
+from pathlib import Path
+from types import SimpleNamespace
+import json
+import os
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def run_test(directory):
+    # Never direct the test pointer to the user's X server.
+    if not re.fullmatch(r":[0-9]+", os.environ.get("DISPLAY", "")) or not (
+        os.environ.get("XAUTHORITY", "").startswith(os.environ["HOME"] + "/xvfb-run.")
+    ):
+        raise RuntimeError("Private Xvfb session required")
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk, GLib
+    overlay = runpy.run_path(str(directory / "guest-desktop.py"))["Overlay"]
+    emit = runpy.run_path(str(directory / "native-portal.py"))["emit"]
+
+    def settle():
+        end = time.monotonic() + .10
+        while time.monotonic() < end:
+            for _ in range(24):
+                if not GLib.MainContext.default().iteration(False):
+                    break
+            time.sleep(.005)
+
+    def pointer(button, bar):
+        x, y = bar.bar.get_position()
+        dx, dy = button.translate_coordinates(bar.bar, 0, 0)
+        x += dx + button.get_allocated_width() // 2
+        y += dy + button.get_allocated_height() // 2
+        subprocess.run(["xdotool", "mousemove", str(x), str(y)], check=True, timeout=2)
+        settle()
+        subprocess.run(["xdotool", "click", "1"], check=True, timeout=2)
+        settle()
+        return x, y
+
+    # Real GTK rendering and hit-testing for a separate window, including
+    # after the media bar has gone away. The X server above is disposable.
+    notice = runpy.run_path(str(directory / "usage-notice.py"))["show"]
+    for name, data in [
+        ("dismiss", dict(title="Weekly usage · 34%", detail="Resets Fri, 08:00", percent=34)),
+        ("continue", dict(title="Paused at 54% weekly usage", confirm=True, percent=54,
+                          detail="Choose Continue, then click Skydive to resume.")),
+        ("action", dict(title="Out of usage", detail="Skydive stopped · limit_exceeded", action="View usage")),
+    ]:
+        replies = []
+        win = notice(data, replies.append)
+        try:
+            settle()
+            assert not win.get_accept_focus()
+            button = next(b for b in win.get_child().get_children() if b.get_name() == name)
+            x, y = pointer(button, SimpleNamespace(bar=win))
+            assert replies == [name], replies
+            print(f"PASS usage {name} at ({x},{y})", file=sys.stderr)
+        finally:
+            win.destroy()
+            settle()
+
+    # Primary display is offset right and down relative to a portrait monitor.
+    screen = SimpleNamespace(x=1200, y=560, width=1920, height=1080)
+    for edge, top, typed in [("center", 0, False), ("center", 40, False), ("left", 40, False),
+                             ("right", 40, False), ("center", 40, True)]:
+        bar = overlay.__new__(overlay)
+        bar.geometry = screen
+        bar.workarea = screen
+        bar.build(Gtk, Gdk, emit)
+        if typed:
+            bar.text_mode()
+            bar.text_mode()
+        bar.edge = edge
+        work = SimpleNamespace(x=screen.x, y=screen.y+top, width=1920, height=1080-top)
+        bar.workarea_changed(SimpleNamespace(get_workarea=lambda:work))
+        settle()
+        panel = None
+        intercepted = []
+        try:
+            if top:
+                # A panel on top of the bar's old position receives any misplaced click.
+                panel = Gtk.Window(type=Gtk.WindowType.POPUP)
+                panel.set_accept_focus(False)
+                panel.set_default_size(screen.width, top)
+                panel.move(screen.x, screen.y)
+                panel.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+                panel.connect("button-press-event", lambda *_: intercepted.append(True))
+                panel.show_all()
+                panel.get_window().raise_()
+                settle()
+            pointer(bar.fold,bar)
+            assert bar.collapsed
+            pointer(bar.fold,bar)
+            assert not bar.collapsed
+            bar.draw({"type":"computer.label","at":[320,0],"text":"Test"})
+            settle()
+            assert bar.screen is screen
+            assert bar.bar.get_position()[1] >= work.y
+            x, y = pointer(bar.stop,bar)
+            assert not intercepted and not bar.stop.get_sensitive(), (edge, x, y)
+            # Ignore duplicate stop signals during asynchronous teardown.
+            bar.finish()
+            print(f"PASS {edge} inset={top} typed={typed} stop=({x},{y})", file=sys.stderr)
+        finally:
+            bar.close()
+            if panel:
+                panel.destroy()
+            settle()
+
+
+if __name__ == "__main__":
+    here = Path(__file__).resolve()
+    if sys.argv[1:2] == ["--private"]:
+        run_test(Path(sys.argv[2]))
+    else:
+        source = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else here.parent
+        with tempfile.TemporaryDirectory() as home:
+            result = subprocess.run(
+                ["/usr/bin/xvfb-run","-a","-s","-screen 0 3120x1920x24 -nolisten tcp",
+                 "/usr/bin/python3","-IB",str(here),"--private",str(source)],
+                stdout=subprocess.PIPE, text=True, check=True, timeout=30,
+                env=dict(HOME=home, TMPDIR=home, PATH="/usr/bin:/bin", LANG="C.UTF-8",
+                         NO_AT_BRIDGE="1", GSETTINGS_BACKEND="memory", GDK_BACKEND="x11"))
+            # Some xvfb-run wrappers combine child stdout and stderr.
+            messages = []
+            for line in result.stdout.splitlines():
+                if line.startswith("PASS "):
+                    print(line)
+                else:
+                    messages.append(json.loads(line))
+            assert messages == [["DESKTOP_STOP", {}]] * 5, messages
+            print("PASS Exactly one Stop per bar through the native control pipe")

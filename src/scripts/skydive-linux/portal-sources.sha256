@@ -1,0 +1,14 @@
+b5c65ea25e8483502d033a613be6dc6b71883ac07f1a3e474ad18049c47d16d6  https://download.gnome.org/sources/xdg-desktop-portal-gnome/46/xdg-desktop-portal-gnome-46.2.tar.xz
+6e442c53e4571cddfecaf5c41644cc369fa003bf9e73d42e9d1d1394dbf917c6  https://github.com/GNOME/xdg-desktop-portal-gnome/commit/9a4dffaf775f6bdb372768f568167fa2c1187257.patch
+1f9d0bcb02e4c4bf7c4d1db5e8d77ee79fcc821fffc350183d622f13725fe4cb  https://github.com/GNOME/xdg-desktop-portal-gnome/commit/056029c6506dd1e7bd285943099e9fcc091cff8b.patch
+8b5d4994b4882922a11e41d6b45d1cb5cfdc6b5e2ffececa9f1f3ffc1bd9bc69  https://archive.ubuntu.com/ubuntu/pool/main/g/gtk4/libgtk-4-dev_4.14.5+ds-0ubuntu0.10_amd64.deb
+33731458902cb70e11872b8f8537f65ba02c08b54ebe87264c6992fc394cfd4e  https://archive.ubuntu.com/ubuntu/pool/main/liba/libadwaita-1/libadwaita-1-dev_1.5.0-1ubuntu2_amd64.deb
+dc1dd991c2a458523dccea0aac7ee95d1b2d20d9fd56bf5affdc7134cad06ad5  https://archive.ubuntu.com/ubuntu/pool/main/g/graphene/libgraphene-1.0-dev_1.10.8-3build2_amd64.deb
+f5443a48c4f1478d06c29b6c71ed7707e8e208bb6c05d9d90dc80ee8c62f2252  https://archive.ubuntu.com/ubuntu/pool/main/g/gsettings-desktop-schemas/gsettings-desktop-schemas-dev_46.1-0ubuntu1_amd64.deb
+a55f4735c47d1a6f86c16d5d9ad393ef78ee0b2cda58d5ab78a329aa7c6012e5  https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-desktop/libgnome-desktop-4-dev_44.0-5build2_amd64.deb
+539f16c31deaf0d529a01fcc91d185ac296e80f5d3f998214f1292cd57262c38  https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-desktop/libgnome-bg-4-dev_44.0-5build2_amd64.deb
+cb89d75bb63f2098bf7a7614d144facceac35ec680b538a11305e70946cf6cea  https://archive.ubuntu.com/ubuntu/pool/main/x/xdg-desktop-portal/xdg-desktop-portal-dev_1.18.4-1ubuntu2.24.04.3_all.deb
+37f42520029a429bd9931677c965eecab146d5e3bd34e2a54f4e70dffedaeccb  https://archive.ubuntu.com/ubuntu/pool/main/s/systemd/libsystemd-dev_255.4-1ubuntu8.18_amd64.deb
+8b7292b4bbddb10f111f4d3f38a0e3587c53a920a7ceef05a59ccbb80027cf34  https://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbregistry-dev_1.6.0-1build1_amd64.deb
+26421f22f2150986735b79ece61d811400debab7fa505b08b731ec5a7917e45f  https://archive.ubuntu.com/ubuntu/pool/main/libs/libseccomp/libseccomp-dev_2.5.5-1ubuntu3.1_amd64.deb
+3f19f2980db4eafcd6334277793afba68ce7e34f2b8bc84f807ec0c0a311cdfa  https://archive.ubuntu.com/ubuntu/pool/main/a/appstream/libappstream-dev_1.0.2-1build6_amd64.deb

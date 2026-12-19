@@ -1,0 +1,8 @@
+#!/bin/sh
+# Optional guest-side entry only. Never called by the default seat. The host
+# validates this guest's boot, socket, mounts and revision before staging.
+set -eu
+test "$(id -u)" = 1000
+test "$0" = /opt/check/src/scripts/skydive-linux/open-voice
+cd /opt/check
+exec /usr/bin/flock -n /run/user/1000/codex-guest.lock /usr/local/bin/node src/scripts/skydive-linux/run-host.mjs --guest-voice

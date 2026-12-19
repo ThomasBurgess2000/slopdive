@@ -1,0 +1,30 @@
+#!/bin/sh
+# This launcher does not install services, edit Codex or request root.
+set -eu
+unset NODE_OPTIONS NODE_PATH ELECTRON_RUN_AS_NODE
+if [ "$(id -u)" = 0 ]; then echo 'Run this as your desktop user.' >&2; exit 1; fi
+case "${1:-help}" in
+ help|-h|--help)
+   printf '%s\n' 'Slopdive · An unofficial port of Skydive to Codex for Linux' \
+     '  ./slopdive compat     Show the local Linux environment without signing in' \
+     '  ./slopdive check      Inspect compatibility only' \
+     '  ./slopdive prepare    Build a private copy of your installed Codex' \
+     '  ./slopdive smoke      Test startup offline on a disposable display' \
+     '  ./slopdive run        Open the separate app and sign in normally' \
+     '  ./slopdive doctor     Verify your private build' \
+     '  ./slopdive remove     Move only this preview app to Trash, retaining its separate profile' \
+     'Read README.md before use. Do not use sudo.'
+   exit 0;;
+esac
+if [ "$#" -ne 1 ]; then echo 'Use ./slopdive help' >&2; exit 2; fi
+here=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd)
+(cd "$here" && /usr/bin/sha256sum --check --strict --quiet SHA256SUMS) || { echo 'Damaged preview files. Extract a clean copy.' >&2; exit 1; }
+if [ "$1" = compat ]; then
+  exec python3 -IB "$here/tools/compatibility.py"
+fi
+node=/usr/lib/chatgpt/resources/node
+if [ ! -x "$node" ]; then echo 'Missing the supported ChatGPT desktop package. Read README.md.' >&2; exit 1; fi
+if [ "$1" != remove ]; then
+  printf '%s  %s\n' '564f3d4289b0ce68b048c6ec3555e7b37154ff4419409c7f1319ab211609d9cd' "$node" | /usr/bin/sha256sum -c --status - || { echo 'Unrecognized ChatGPT version. No changes made.' >&2; exit 1; }
+fi
+exec "$node" "$here/tools/preview.mjs" "$1"

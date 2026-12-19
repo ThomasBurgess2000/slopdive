@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Compile and run against the installed public Linux library only.
+set -euo pipefail
+
+src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+if ! pkg-config --exists webrtc-audio-processing; then
+  printf '%s\n' 'The installed Linux WebRTC audio-processing development library is required.' >&2
+  exit 1
+fi
+
+work=$(mktemp -d /tmp/condux-webrtc-audio-abi.XXXXXX)
+trap 'rm -r -- "$work"' EXIT
+read -r -a flags <<< "$(pkg-config --cflags --libs webrtc-audio-processing)"
+c++ -std=c++17 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
+  "$src/webrtc-audio-abi-probe.cc" "${flags[@]}" -o "$work/probe"
+readelf -d "$work/probe" | grep -Eq 'NEEDED.*\[libwebrtc_audio_processing\.so\.[0-9]+\]'
+"$work/probe"

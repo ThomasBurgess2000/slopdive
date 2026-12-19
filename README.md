@@ -1,0 +1,62 @@
+# Slopdive
+
+**An unofficial port of Skydive to Codex for Linux**
+
+Control your desktop by voice or text. Ask Skydive to open Calculator, follow along as it works on the display you selected, and stop sharing from the floating bar.
+
+We traced how the Mac client handles sessions, media timing, replies and desktop actions, then implemented that behavior with Linux screen sharing, audio and input APIs.
+
+Slopdive builds a separate desktop app from the copy of ChatGPT already installed on your machine. It adds a launcher inside Codex, connects the Linux desktop to the Skydive service, and uses a separate profile for sign-in and settings. You need an eligible account. This project is independent of OpenAI and does not include the official desktop app or its source code.
+
+**Experimental.** The preview targets a specific desktop build. Only share a desktop you are comfortable letting Skydive see and operate. Start with an empty test session. The preview runs with your user's permissions, so a separate profile alone cannot isolate changes to files.
+
+## Before installing
+
+| Check | Current status |
+| --- | --- |
+| Desktop package | `chatgpt` 26.1215.22330, amd64, under `/usr/lib/chatgpt`. The preview verifies the package, runtime, and archive hashes. |
+| Reference desktop | Ubuntu 24.04 with GNOME on X11 and PipeWire |
+| Other Linux desktops | A Debian development VM used Wayland with XWayland for its controls. The downloadable preview still requires an X11 session. Other desktops and package layouts need testing. |
+| Installation | No root privileges for Slopdive. Allow at least 3 GiB free plus your separate profile. |
+
+From a source checkout, run `python3 -IB scripts/compatibility.py` for a local summary. It does not contact a service or request any desktop or microphone access.
+
+## Try a preview
+
+Extract a trusted release into a new private directory. Review its [instructions and dependencies](packaging/README.md) and verify the archive checksum using a value obtained independently from the maintainer. From the extracted directory, run each step after the previous one succeeds.
+
+```sh
+./slopdive compat
+./slopdive check
+./slopdive prepare
+./slopdive doctor
+./slopdive smoke
+./slopdive run
+```
+
+Sign in normally inside the preview. If Skydive is unavailable for your account, stop there. The kit never needs your existing login files. Keep the extracted folder as your launcher.
+
+| Control | Effect |
+| --- | --- |
+| Keyboard button or Ctrl+Shift+Space | Open a local draft with the microphone off |
+| Enter or the send arrow | Send the message. The first send requests desktop sharing and control. |
+| Shift+Enter | Insert a new line |
+| Voice button or Ctrl+Space | Start a voice session or stop an active session |
+| Escape | Hide the text composer. Sharing continues. |
+| Stop | End the session and release desktop control |
+
+Quit the preview before running `./slopdive remove`. Removal moves its application copy to Trash. The private profile stays under `~/.slopdive-preview/profile`. Sign out before removing that profile if you no longer need it.
+
+## Develop or port it
+
+The repository contains the editable source, tests, package builder and compatibility notes. A source checkout and a packaged preview have different entry points. See [development and tests](docs/DEVELOPMENT.md), [architecture](docs/ARCHITECTURE.md) and [Linux porting](docs/PORTING.md).
+
+Here is a starter prompt for Codex.
+
+> Read AGENTS.md and docs/PORTING.md. Check compatibility on this machine without changing the installed app or my profile. Identify the first unsupported requirement and implement the smallest appropriate adapter on a branch. Test with disposable fixtures and prepare a local patch for review. Ask before taking control of my desktop or starting a live session. Do not publish anything.
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) to send a change back. See [security and privacy](SECURITY.md) before sharing diagnostic information.
+
+## License
+
+Original project code is available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY.md) for upstream software, reference material and compatibility identifiers.

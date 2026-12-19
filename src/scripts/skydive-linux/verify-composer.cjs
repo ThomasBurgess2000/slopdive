@@ -1,0 +1,89 @@
+"use strict";
+// Render the actual serialized launcher against a disposable, local window.
+// Send input only to this WebContents. Never target the user's X server.
+const {app,BrowserWindow}=require("electron");
+const assert=require("node:assert/strict");
+const {setTimeout:wait}=require("node:timers/promises");
+const {join}=require("node:path");
+const fs=require("node:fs");
+assert(/^:\d+$/.test(process.env.DISPLAY) &&
+  process.env.XAUTHORITY?.startsWith(process.env.HOME+"/xvfb-run."),"Private Xvfb required");
+app.disableHardwareAcceleration();
+async function run(){
+  const {createLauncher,launcherLayout,draftFeedback,paintGeneratedStrip}=await import("./launcher-ui.mjs");
+  const win=new BrowserWindow({width:870,height:530,show:false,
+    webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true}});
+  const page=win.webContents;
+  const evaluate=js=>page.executeJavaScript(js,false);
+  await win.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(
+    '<!doctype html><html data-theme="dark"><style>html{color-scheme:dark}body{background:Canvas;color:CanvasText;margin:0}'+
+    'footer{position:fixed;left:0;bottom:5px;height:38px;width:255px;display:flex;align-items:center;justify-content:flex-end}</style>'+
+    '<footer><span data-skydive-anchor></span></footer>'));
+  win.show();
+  await evaluate('('+function fixture(make,layout,feedback,paint) {
+    const state=window.fixture={sent:[],voice:0,stops:0,live:false};
+    // Capture only the test element for hit-testing the closed shadow.
+    const real=Element.prototype.attachShadow;
+    Element.prototype.attachShadow=function(...args){
+      const root=real.apply(this,args);
+      window.inside=root;
+      return root;
+    };
+    const target={desktopAccess:async()=>{},watch:async epoch=>epoch===-1?1:new Promise(()=>{}),
+      availability:async()=>({visible:true}),cancel:()=>Promise.resolve(),
+      view:async()=>({stage:state.live?"composer":"launcher",guestDesktop:true,nativeDesktop:true,
+        voice:state.live?"text":undefined,session:state.live?"app-ready":"closed",reply:state.live?"Calculator is open.":""}),
+      startVoice:async()=>{state.voice++;return false;},voiceProgress:async()=>"text-connect",
+      sendText:async draft=>{
+        if (!navigator.userActivation.isActive || !document.hasFocus() ||
+            !document.activeElement.matches("aside[data-condux-skydive][data-typing]")) throw Error("Missing text action");
+        state.sent.push(draft);
+        state.live=true;
+        return true;
+      },stop:async()=>{state.stops++;state.live=false;}};
+    void make(target,layout,feedback,8192,paint).start();
+  }.toString()+')('+[createLauncher,launcherLayout,draftFeedback,paintGeneratedStrip].map(f=>f.toString()).join(",")+')');
+  await wait(300);
+  async function click(selector) {
+    const [x,y,hit]=await evaluate('(()=>{const b=inside.querySelector('+JSON.stringify(selector)+
+      ');const r=b.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);'+
+      'return [x,y,b.contains(inside.elementFromPoint(x,y))]})()');
+    assert(hit,selector+" should receive the click");
+    for(const type of ["mouseDown","mouseUp"])page.sendInputEvent({type,x,y,button:"left",clickCount:1});
+    await wait(120);
+  }
+  const press=async(keyCode,modifiers=[])=>{
+    for(const type of ["keyDown","keyUp"])page.sendInputEvent({type,keyCode,modifiers});
+    await wait(100);
+  };
+  async function capture(suffix) {
+    if (!process.env.COMPOSER_PREVIEW) return;
+    const image=await page.capturePage({x:0,y:230,width:470,height:300});
+    fs.writeFileSync(join(process.env.COMPOSER_PREVIEW,"composer-"+suffix+".png"),image.toPNG());
+  }
+  await click(".type-key");
+  assert(await evaluate('inside.activeElement===inside.querySelector(".entry textarea")'));
+  await page.insertText("Open my calculator");
+  assert.deepEqual(await evaluate("fixture.sent"),[]);
+  await capture("idle");
+  await press("Enter");
+  assert.deepEqual(await evaluate("fixture.sent"),["Open my calculator"]);
+  assert(await evaluate('inside.querySelector(".entry textarea").value===""'));
+  await page.insertText("Multiply 420 by 69");
+  await wait(300);
+  await capture("live");
+  await evaluate('document.documentElement.dataset.theme="light";document.documentElement.style.colorScheme="light"');
+  await wait(90);
+  await capture("light");
+  await click(".send");
+  assert.deepEqual(await evaluate("fixture.sent"),["Open my calculator","Multiply 420 by 69"]);
+  await press("Escape");
+  assert(await evaluate('inside.querySelector(".write").hidden && fixture.live'));
+  await press("Space",["control","shift"]);
+  assert(await evaluate('!inside.querySelector(".write").hidden'));
+  await click(".end");
+  assert(await evaluate("fixture.stops===1 && !fixture.live && fixture.voice===0"));
+  console.log("PASS isolated Electron composer, deliberate sends, collapse, shortcut, Stop and no voice launch");
+  win.destroy();
+}
+app.whenReady().then(run).then(()=>app.exit(0),err=>{console.error(err.stack);app.exit(1);});

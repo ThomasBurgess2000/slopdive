@@ -1,0 +1,343 @@
+#!/usr/bin/python3 -IB
+"""Fetch public, hash-pinned inputs once. Build and test without a network."""
+from concurrent.futures import ThreadPoolExecutor
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import tomllib
+import urllib.request
+
+HERE = Path(__file__).resolve().parent
+REF = "139359b7bbf9a57d8caa9a70cf269653c399fd70"
+TOOLCHAIN = "1.97.1-x86_64-unknown-linux-gnu"
+FACTORY_SHA = "b85af7cbf7c0baf4e463e661a4dc455d8f5435d2d7f76d53d1dbb432a100a110"
+LOOPBACK_SHA = "e23b59a5f6b5126ce5cffd39bcfc2e5341c0e724504d86f98d2fe38f4346fa17"
+INPUTS = {
+    "clang.tar.xz": (
+        "https://storage.googleapis.com/chromium-browser-clang/Linux_x64/"
+        "clang-llvmorg-23-init-10931-g20b6ec66-11.tar.xz",
+        "de584381536aa5ba2403033c4f8b70f3c39c2e5d7fa87c953b7fd8bfbba0ee2a"),
+    "livekit.tar.gz": (
+        f"https://codeload.github.com/livekit/rust-sdks/tar.gz/{REF}",
+        "628c7a2c37dd986b87fca9f6f3bdf1142623ea2d1e1df048ca9dc09e1ec07a01"),
+    "webrtc.zip": (
+        "https://github.com/livekit/rust-sdks/releases/download/webrtc-a6e4448/webrtc-linux-x64-release.zip",
+        "f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa"),
+}
+for component, checksum in (
+    ("rustc", "9819d0a32d56bd339585319c80260e332779f5541fd66838ab7e016d6c814819"),
+    ("cargo", "e1be5f5ff7f7f80ca506fb65770b759edbdc6d303781ed71c5de8ec8a8394779"),
+    ("rust-std", "1c1e704ae80126b7de34f72ea2825f7fd01736dec20732faed47374b95282fba"),
+):
+    INPUTS[component + ".tar.xz"] = (
+        f"https://static.rust-lang.org/dist/2026-07-16/{component}-{TOOLCHAIN}.tar.xz", checksum)
+
+
+def sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def verify(path, digest):
+    if sha(path) != digest:
+        raise ValueError(f"Hash mismatch for {path}")
+
+
+def fetch(path, url, digest):
+    if path.exists():
+        verify(path, digest)
+        return
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=75) as response:
+                if not response.url.startswith("https://"):
+                    raise ValueError("Insecure redirect")
+                data = response.read()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"Download hash mismatch for {path.name}")
+            with path.open("xb") as f:
+                f.write(data)
+            return
+        except OSError:
+            if attempt == 3:
+                print("Fetch failed:", path.name, file=sys.stderr)
+                raise
+            time.sleep(2 ** attempt)
+
+
+def crate_inputs(source):
+    # Only follow the libwebrtc dependency closure. No room/signalling SDK,
+    # examples or unrelated workspace Git dependencies are required.
+    with tarfile.open(source) as t:
+        entries = tomllib.load(t.extractfile(f"rust-sdks-{REF}/Cargo.lock"))["package"]
+    index = {}
+    for entry in entries:
+        index.setdefault(entry["name"], []).append(entry)
+    todo = index["libwebrtc"].copy()
+    seen = set()
+    while todo:
+        entry = todo.pop()
+        name, version = entry["name"], entry["version"]
+        if (name, version) in seen:
+            continue
+        seen.add((name, version))
+        for dependency in entry.get("dependencies", []):
+            key, *rest = dependency.split()
+            matches = [p for p in index[key] if not rest or p["version"] == rest[0]]
+            if len(matches) != 1:
+                raise ValueError(f"Ambiguous dependency {dependency}")
+            todo.extend(matches)
+        if name in ("libwebrtc", "webrtc-sys", "webrtc-sys-build") and "source" not in entry:
+            continue
+        if entry["source"] != "registry+https://github.com/rust-lang/crates.io-index":
+            raise ValueError(f"Unexpected dependency {name}")
+        file = f"{name}-{version}.crate"
+        yield file, f"https://static.crates.io/crates/{name}/{file}", entry["checksum"]
+
+
+def inputs(cache, online):
+    def check(item):
+        file, url, digest = item
+        if online:
+            fetch(cache / file, url, digest)
+        else:
+            verify(cache / file, digest)
+    for file, (url, digest) in INPUTS.items():
+        check((file, url, digest))
+    crates = list(crate_inputs(cache / "livekit.tar.gz"))
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(check, crates))
+    print(f"Verified LiveKit {REF}, WebRTC webrtc-a6e4448, Rust {TOOLCHAIN} and {len(crates)} locked crates", flush=True)
+
+
+def isolated(action, cache):
+    pcm_only = action == "build-output"
+    building = action == "build" or pcm_only
+    output = cache / ("local-output" if pcm_only else "elf-session")
+    controlled = action in ("controller", "session")
+    binary = output / "native-video"
+    record = output / "build.json"
+    source = HERE / "native-video.rs"
+    if output.is_symlink():
+        raise ValueError("Expected a private build directory")
+    if building:
+        available = int(next(line.split()[1] for line in Path("/proc/meminfo").read_text().splitlines()
+                             if line.startswith("MemAvailable:")))
+        required = 2 if pcm_only else 8
+        if available < required * 1024**2 or shutil.disk_usage(cache).free < 128 * 1024**2:
+            raise RuntimeError(f"Need {required} GiB available RAM and 128 MiB free for the binary")
+        if pcm_only:
+            for name in ("rustc.tar.xz", "rust-std.tar.xz"):
+                verify(cache / name, INPUTS[name][1])
+        else:
+            inputs(cache, False)
+        output.mkdir(exist_ok=True, mode=0o700)
+    else:
+        info = json.loads(record.read_text())
+        verify(source, info["test_source"])
+        verify(HERE / "native-transport.rs", info["transport_source"])
+        verify(HERE / "native-av.rs", info["av_source"])
+        verify(HERE / "native-playback.rs", info["playback_source"])
+        verify(binary, info["elf"])
+        if (info["revision"] != REF or info["webrtc"] != INPUTS["webrtc.zip"][1]
+                or info["factory"] != LOOPBACK_SHA):
+            raise ValueError("Stale native build")
+        print("Testing ELF", info["elf"], flush=True)
+    command = [
+        "/usr/bin/bwrap", "--unshare-net", "--unshare-pid", "--unshare-ipc",
+        "--unshare-uts", "--new-session", "--die-with-parent", "--clearenv",
+        "--hostname", "skydive-fixture" if controlled else "local-video",
+        "--ro-bind", "/usr", "/usr",
+        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+        "--symlink", "usr/lib64", "/lib64", "--symlink", "/usr/bin/mawk", "/etc/alternatives/awk",
+        "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache", "--proc", "/proc", "--dev", "/dev",
+        "--perms", "1777", "--tmpfs", "/tmp", "--dir", "/tmp/home",
+        "--setenv", "HOME", "/tmp/home", "--setenv", "LANG", "C.UTF-8",
+        "--setenv", "PATH", "/usr/bin:/bin", "--chdir", "/tmp/home",
+    ]
+    if controlled:
+        node = shutil.which("node")
+        if not node:
+            raise RuntimeError("Node 22 is required for the standalone controller regression")
+        command += ["--ro-bind", str(binary), "/native-video",
+                    "--ro-bind", str(Path(node).resolve()), "/node",
+                    "--ro-bind", str(HERE), "/fixture",
+                    "--perms", "1777", "--dir", "/tmp/.X11-unix",
+                    "/usr/bin/timeout", "-k", "2", "25",
+                    "/node", "/fixture/test-native-controller.cjs"]
+        events = ("session",) if action == "session" else ("stop", "interrupt", "shutdown", "startup")
+        for event in events:
+            result = subprocess.run(command + [event], stdout=subprocess.PIPE, text=True)
+            print(result.stdout, end="", flush=True)
+            result.check_returncode()
+            if f"NATIVE_CONTROLLER_PASS {event} " not in result.stdout:
+                raise RuntimeError(f"Missing controller proof for {event}")
+        return
+    if building:
+        command += ["--ro-bind", str(cache), "/inputs", "--bind", str(output), "/export",
+                    "--size", str((1 if pcm_only else 5) * 1024**3), "--tmpfs", "/work",
+                    "--ro-bind", str(HERE), "/source",
+                    "/usr/bin/timeout", "-k", "10", "1200", "/usr/bin/python3", "-IB",
+                    "/source/run-native-video", "_output" if pcm_only else "_compile"]
+    else:
+        command += ["--ro-bind", str(binary), "/native-video",
+                    "--setenv", "ALSA_CONFIG_PATH", "/tmp/virtual-pcm.conf",
+                    "--perms", "1777", "--dir", "/tmp/.X11-unix",
+                    "/usr/bin/timeout", "-k", "2", "25", "/usr/bin/xvfb-run", "-a", "-s",
+                    "-screen 0 640x360x24 -nolisten tcp -noreset -extension GLX",
+                    "/native-video"]
+        if action in ("transport", "av", "playback"):
+            command.append("--" + action)
+    if building:
+        subprocess.run(command, check=True)
+        verify(output / "local-output.so" if pcm_only else binary, json.loads(record.read_text())["elf"])
+    else:
+        result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+        print(result.stdout, end="")
+        if result.returncode:
+            raise SystemExit(f"Isolated {action} exited {result.returncode}")
+        marker = {
+            "test": "NATIVE_VIDEO_PASS captures=3 accepted=3 sink_matches=3",
+            "transport": "NATIVE_TRANSPORT_PASS captures=6 decoded_matches=6 startup_black=",
+            "av": "NATIVE_AV_PASS tones=6 colors=6",
+            "playback": "NATIVE_PLAYBACK_PASS interrupt=1 fresh_start=1 quit=1",
+        }[action]
+        if not any(line.startswith(marker) for line in result.stdout.splitlines()):
+            raise RuntimeError("No successful sink evidence")
+
+
+def use_loopback(factory):
+    # The public Rust wrapper doesn't expose this WebRTC factory option.
+    # The stock mask ignores loopback, the only adapter in our private netns.
+    verify(factory, FACTORY_SHA)
+    text = factory.read_text()
+    end = text.index("\n}", text.index("webrtc::CreateModularPeerConnectionFactory("))
+    settings = """
+  webrtc::PeerConnectionFactoryInterface::Options options;
+  options.network_ignore_mask = ~webrtc::ADAPTER_TYPE_LOOPBACK;
+  peer_factory_->SetOptions(options);"""
+    factory.write_text(text[:end] + settings + text[end:])
+    verify(factory, LOOPBACK_SHA)
+
+
+def offline_compile(pcm_only=False):
+    import zipfile
+
+    if not HERE.samefile("/source") or Path("/proc/net/dev").read_text().count(":") != 1:
+        raise RuntimeError("Expected the offline build namespace")
+    os.chdir("/work")
+    root = Path("rust-sdks-" + REF)
+    src = Path("/inputs")
+    print("Extracting toolchain and checked sources offline", flush=True)
+    for name in (("rustc", "rust-std") if pcm_only else ("clang", "rustc", "rust-std", "cargo")):
+        with tarfile.open(src / (name + ".tar.xz"), "r|xz") as t:
+            t.extractall("clang" if name == "clang" else ".", filter="data")
+    rust = Path("rustc-" + TOOLCHAIN) / "rustc"
+    stdlib = Path("rust-std-" + TOOLCHAIN) / "rust-std-x86_64-unknown-linux-gnu/lib"
+    shutil.copytree(stdlib, rust / "lib", dirs_exist_ok=True)
+    if pcm_only:
+        # This shared library has no Cargo dependencies or network transport.
+        binary = Path("/export/local-output.so")
+        subprocess.run([rust / "bin/rustc", "--edition=2021", "--crate-type=cdylib",
+                        "-C", "linker=gcc", "-O", "/source/local-output.rs", "-o", binary], check=True)
+        info = dict(elf=sha(binary), playback=sha(Path("/source/native-playback.rs")),
+                    adapter=sha(Path("/source/local-output.rs")), toolchain=TOOLCHAIN)
+        Path("/export/build.json").write_text(json.dumps(info, indent=2) + "\n")
+        print("Local playback library SHA-256", info["elf"])
+        return
+    with zipfile.ZipFile(src / "webrtc.zip") as z:
+        z.extractall()
+    with tarfile.open(src / "livekit.tar.gz") as t:
+        t.extractall(filter="data")
+    factory = root / "webrtc-sys/src/peer_connection_factory.cpp"
+    use_loopback(factory)
+    for file, _, checksum in crate_inputs(src / "livekit.tar.gz"):
+        with tarfile.open(src / file) as t:
+            t.extractall("vendor", filter="data")
+        package = Path("vendor") / file.removesuffix(".crate")
+        (package / ".cargo-checksum.json").write_text(json.dumps({"package": checksum, "files": {}}))
+    # Limit Cargo's workspace to the three upstream media crates and this
+    # offline executable. Keep the upstream dependency definitions.
+    toml = root / "Cargo.toml"
+    workspace = toml.read_text()
+    members = 'members = ["libwebrtc", "webrtc-sys", "webrtc-sys/build", "native-video"]'
+    toml.write_text(workspace[:workspace.index("members = [")] + members + "\n\n" +
+                    workspace[workspace.index("[workspace.package]"):])
+    (root / "native-video/src").mkdir(parents=True)
+    (root / "native-video/Cargo.toml").write_text(
+        '[package]\nname="native-video"\nversion="0.1.0"\nedition="2021"\n'
+        '[dependencies]\nlibwebrtc={workspace=true,features=["glib-main-loop"]}\n'
+        'tokio={workspace=true,features=["macros","rt","time"]}\ntokio-stream.workspace=true\n')
+    Path("cargo-home").mkdir(exist_ok=True)
+    Path("cargo-home/config.toml").write_text(
+        '[source.crates-io]\nreplace-with="locked"\n[source.locked]\ndirectory="/work/vendor"\n')
+    compile_fixture()
+
+
+def compile_fixture():
+    """Compile the local executable in the prepared, offline /work workspace."""
+    root = Path("rust-sdks-" + REF)
+    factory = root / "webrtc-sys/src/peer_connection_factory.cpp"
+    verify(factory, LOOPBACK_SHA)
+    shutil.copyfile("/source/native-video.rs", root / "native-video/src/main.rs")
+    shutil.copyfile("/source/native-transport.rs", root / "native-video/src/transport.rs")
+    (root / "native-video/src/transport").mkdir(exist_ok=True)
+    shutil.copyfile("/source/native-av.rs", root / "native-video/src/transport/av.rs")
+    (root / "native-video/src/transport/av").mkdir(exist_ok=True)
+    shutil.copyfile("/source/native-playback.rs", root / "native-video/src/transport/av/playback.rs")
+    os.environ.update(
+        PATH=f"/work/rustc-{TOOLCHAIN}/rustc/bin:/work/cargo-{TOOLCHAIN}/cargo/bin:"
+             "/work/clang/bin:/usr/bin:/bin",
+        CARGO_HOME="/work/cargo-home", CARGO_NET_OFFLINE="true", CARGO_TARGET_DIR="/work/target",
+        CARGO_PROFILE_DEV_DEBUG="0", CARGO_INCREMENTAL="0", CARGO_BUILD_JOBS="3",
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="clang",
+        RUSTFLAGS="-C link-arg=-fuse-ld=lld", CC="clang", CXX="clang++", AR="llvm-ar",
+        LK_CUSTOM_WEBRTC="/work/linux-x64-release")
+    for cmd in ("rustc", "cargo", "clang"):
+        subprocess.run([cmd, "--version"], check=True)
+    # Cargo prunes the upstream workspace lock to the selected crates. Pin that
+    # result too, then forbid all network and dependency changes during build.
+    subprocess.run(["cargo", "metadata", "--offline", "--format-version=1"], cwd=root,
+                   stdout=subprocess.DEVNULL, check=True)
+    verify(root / "Cargo.lock", "4972fcea03610311d4e015df49bbc4d98fb2418284a5c95d896cf62545764d0b")
+    subprocess.run(["cargo", "build", "--frozen", "-p", "native-video"], cwd=root, check=True)
+    binary = Path("target/debug/native-video")
+    info = dict(revision=REF, webrtc=INPUTS["webrtc.zip"][1], elf=sha(binary),
+                playback_source=sha(root / "native-video/src/transport/av/playback.rs"),
+                av_source=sha(root / "native-video/src/transport/av.rs"),
+                transport_source=sha(root / "native-video/src/transport.rs"), factory=sha(factory),
+                test_source=sha(root / "native-video/src/main.rs"), lock=sha(root / "Cargo.lock"))
+    shutil.copy(binary, "/export/native-video")
+    Path("/export/build.json").write_text(json.dumps(info, indent=2) + "\n")
+    print("Native ELF SHA-256", info["elf"])
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("action", choices=("fetch", "build", "build-output", "test", "transport", "av", "playback",
+                                       "controller", "session"))
+    cli.add_argument("cache", type=Path)
+    args = cli.parse_args()
+    cache = args.cache.resolve()
+    if not cache.is_dir() or cache.stat().st_uid != os.getuid() or cache.stat().st_mode & 0o077:
+        cli.error("Provide an owned private directory (mode 0700)")
+    if args.action == "fetch":
+        if shutil.disk_usage(cache).free < 1024**3:
+            cli.error("Insufficient download space")
+        inputs(cache, True)
+    else:
+        isolated(args.action, cache)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] in (["_compile"], ["_output"]):
+        offline_compile(sys.argv[1] == "_output")
+    else:
+        main()

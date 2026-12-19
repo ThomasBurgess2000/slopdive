@@ -1,0 +1,21 @@
+{
+  "name": "slopdive",
+  "version": "0.1.0",
+  "description": "An unofficial port of Skydive to Codex for Linux",
+  "private": true,
+  "license": "MIT",
+  "author": "Gerry <git@caulfield.me>",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "check": "python3 -IB scripts/check-source.py",
+    "test": "python3 -IB scripts/test.py",
+    "test:media": "python3 -IB scripts/test.py media",
+    "test:ui": "python3 -IB src/scripts/skydive-linux/test-workspace.py composer",
+    "test:session": "node src/scripts/skydive-linux/session.test.mjs",
+    "prepare:canary": "node src/scripts/prepare-canary.mjs",
+    "pack:preview": "python3 -IB scripts/package.py",
+    "compat": "python3 -IB scripts/compatibility.py"
+  }
+}

@@ -1,0 +1,21 @@
+# Third-party software and compatibility material
+
+Slopdive is an independent Linux port based on work developed in Condux. The [MIT license](LICENSE) covers the original project code and documentation. It does not grant rights in third-party software, services, trademarks, artwork, or other material owned by others.
+
+## Desktop integration
+
+The official OpenAI desktop client must be supplied separately by the user. Neither the source repository nor the generated preview should contain a complete upstream application archive, an extracted app module, the Mac helper executable, recordings or credentials.
+
+The patchers include short string fragments and identifiers from the desktop app to locate and validate specific integration points. The compatibility tests contain protocol names, hashes, offsets, instruction constants and observations derived from local reference analysis. Application names and identifiers belong to their respective owners. No affiliation or endorsement by OpenAI is implied.
+
+## Dependencies and optional experiments
+
+| Input | Use |
+| --- | --- |
+| Node.js, Python, GTK, GLib, GStreamer, PipeWire, libnice, NumPy, Pillow, FFmpeg and system fonts | Local tools and media runtime supplied by the system |
+| Electron, Chromium sandbox helper, Xvfb and D-Bus | Optional isolated UI validation |
+| [LiveKit Rust SDKs](https://github.com/livekit/rust-sdks), WebRTC, Rust, LLVM and dependencies | Optional native test builds. See [pinned inputs](src/scripts/skydive-linux/NATIVE-VIDEO.md) |
+| [GNOME desktop portal](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome), upstream fixes, Debian and Ubuntu packages | Optional desktop and VM builds. See [pinned checksums](src/scripts/skydive-linux/portal-sources.sha256) |
+| QEMU, SPICE, Bubblewrap, a guest OS, local reference binaries and emulation libraries | Optional private integration tests |
+
+Upstream inputs retain their own terms. The optional fetchers download verified dependencies into user-selected or temporary directories. Keep those downloads and locally assembled binaries outside the source and preview archives. Review any new third-party material and the relevant distribution terms before a public release.
