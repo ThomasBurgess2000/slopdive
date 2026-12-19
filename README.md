@@ -67,13 +67,15 @@ Starting from Git? Follow the [source setup commands](docs/DEVELOPMENT.md#instal
 
 Only `prepare` fetches Codex. Later launches use the same private build even if your system Codex changes. The optional `smoke` test runs offline and closes automatically. **Use `./slopdive run` for normal network access and a persistent profile.** Sign in normally inside the preview. If Skydive is unavailable for your account, stop there. The kit never needs your existing login files. Keep the extracted folder as your launcher.
 
+**Opening text mode starts a screen-sharing session immediately.** You can type while it connects. Your draft is only submitted when you send, but anything visible on the shared screen may be seen. The microphone stays off.
+
 | Control | Effect |
 | --- | --- |
-| Keyboard button or Ctrl+Shift+Space | Open a local draft with the microphone off |
-| Enter or the send arrow | Send the message. The first send requests desktop sharing and control. |
+| Keyboard button or Ctrl+Shift+Space | Connect and request screen sharing and desktop control while you type |
+| Enter or the send arrow | Send a valid message once the session and first screen frame are ready. Early presses never queue a send. |
 | Shift+Enter | Insert a new line |
 | Voice button or Ctrl+Space | Start a voice session or stop an active session |
-| Escape | Hide the text composer. Sharing continues. |
+| Escape | Cancel a pending connection, or hide the composer if already connected. Sharing continues in a connected session. |
 | Stop | End the session and release desktop control |
 
 Quit the preview before running `./slopdive remove`. Removal moves its application copy to Trash. The private profile stays under `~/.slopdive-preview/profile`. Sign out before removing that profile if you no longer need it.

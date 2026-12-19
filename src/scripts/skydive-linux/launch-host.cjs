@@ -208,7 +208,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
       chooser: context.chooser, evaluations: context.evaluations,
       createDesktopOffer: context.createDesktopOffer, getFetchWrapper,
       attachOffer: (login, operation) => context.attachOffer(origin, login, operation),
-      connection, lost: context.portal.lost, changed: () => guard.invalidate(),
+      connection, lost: context.portal.lost, changed: () => guard.bindingChanged(),
       current: () => owns() && primary() && network.isUnrestricted() === true &&
         !app.commandLine.hasSwitch("no-sandbox") && sandboxedRenderer(origin),
     });
@@ -305,6 +305,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
     }
     checkLaunch(revision) { return guard.checkLaunch(revision); }
     startVoice() { return guard.startVoice(); }
+    startText() { return guard.startText(); }
     sendText(draft) { return guard.sendText(draft); }
     voiceProgress() { return guard.voiceProgress(); }
     view() {

@@ -67,14 +67,18 @@ user empties Trash.
 
 ## Typing to Skydive
 
-The keyboard button beside the voice launcher or Ctrl+Shift+Space in
-Codex opens the composer. Drafting is local. Enter or the send arrow
-starts the first request. Shift+Enter inserts a line break. Sending uses
-the signed-in account and the regular GNOME screen and control grant.
-The first timed screen frame must be confirmed before the typed message
-is sent. The negotiated audio sender stays closed. No microphone grant,
-recorded clip or generated challenge is used.
+The keyboard button or Ctrl+Shift+Space opens the composer and starts a
+text session immediately. Usage checks and the normal GNOME screen and
+control grant happen while the composer is open. Screen sharing can begin
+before you send, so anything visible on that screen may be seen. The mic
+stays off. A spinner shows connection progress and the draft stays editable.
 
+Send becomes available once Skydive is ready, the first timed screen frame
+has been confirmed and the draft is valid. Press Enter or click the arrow
+to submit. Shift+Enter inserts a line break. Early presses never queue a
+send. Retry reconnects without submitting the draft.
+
+Cancel or Escape during setup cancels the connection. Once connected,
 Escape hides the composer. The floating bar shows Mic off while sharing.
 Continue typing in the same session by reopening the composer. Stop ends
 sharing and releases the desktop. Stop before switching between voice and

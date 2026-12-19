@@ -40,7 +40,9 @@ On Ubuntu 24.04 amd64, if the GStreamer ICE plugin is missing, prepare downloads
 
 ## A first call
 
-The keyboard button or Ctrl+Shift+Space opens a draft. **Sending the first message requests sharing and desktop control.** The mic stays off in text mode. The voice button or Ctrl+Space starts voice with mic capture. The approved screen, messages and any voice input can go to the service. Requests can cause actual clicks and typing. Choose only the test display. Escape hides the composer. Use **Stop** to end sharing. Quit the separate app before switching builds.
+**The keyboard button or Ctrl+Shift+Space requests screen sharing and desktop control immediately.** You can type while the spinner runs. The mic stays off. Send becomes available when the session and first screen frame are ready and you have a valid message. Only Enter or the arrow submits the text. The shared screen can include your unsent draft. Retry connects again without sending anything.
+
+The voice button or Ctrl+Space starts voice with mic capture. The approved screen, messages and any voice input can go to the service. Requests can cause actual clicks and typing. Choose only the test display. Escape cancels setup or hides the connected composer. Use **Stop** to end sharing. Quit the separate app before switching builds.
 
 ## Support and removal
 

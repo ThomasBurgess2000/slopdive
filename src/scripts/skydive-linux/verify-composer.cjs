@@ -21,7 +21,7 @@ async function run(){
     '<footer><span data-skydive-anchor></span></footer>'));
   win.show();
   await evaluate('('+function fixture(make,layout,feedback,paint) {
-    const state=window.fixture={sent:[],voice:0,stops:0,live:false,reads:0,notice:"account",restarts:0};
+    const state=window.fixture={sent:[],voice:0,stops:0,live:false,reads:0,notice:"account",restarts:0,starts:0};
     // Capture only the test element for hit-testing the closed shadow.
     const real=Element.prototype.attachShadow;
     Element.prototype.attachShadow=function(...args){
@@ -41,10 +41,19 @@ async function run(){
         return state.notice?{visible:false,status:"unavailable",notice:state.notice}:{visible:true};
       },cancel:()=>Promise.resolve(),
       view:async()=>({stage:state.live?"composer":"launcher",guestDesktop:true,nativeDesktop:true,
-        voice:state.live?"text":undefined,session:state.live?"app-ready":"closed",reply:state.live?"Calculator is open.":""}),
+        voice:state.live?"text":undefined,session:state.live?"app-ready":"closed",reply:state.live&&state.sent.length?"Calculator is open.":""}),
       startVoice:async()=>{state.voice++;return false;},voiceProgress:async()=>"text-connect",
+      startText:async (...args)=>{
+        if (args.length || !navigator.userActivation.isActive || !document.hasFocus() ||
+            !document.activeElement.matches("aside[data-condux-skydive][data-typing]")) throw Error("Missing text opener");
+        state.starts++;
+        const stops=state.stops;
+        return new Promise(resolve=>{
+          state.ready=ok=>{state.live=ok && stops===state.stops;resolve(state.live);};
+        });
+      },
       sendText:async draft=>{
-        if (!navigator.userActivation.isActive || !document.hasFocus() ||
+        if (!state.live || !navigator.userActivation.isActive || !document.hasFocus() ||
             !document.activeElement.matches("aside[data-condux-skydive][data-typing]")) throw Error("Missing text action");
         state.sent.push(draft);
         state.live=true;
@@ -131,7 +140,23 @@ async function run(){
   console.log("PASS app-only restart wording, trusted click, duplicate rejection and normal account publication");
   await click(".type-key");
   assert(await evaluate('inside.activeElement===inside.querySelector(".entry textarea")'));
+  assert.equal(await evaluate("fixture.starts"),1);
   await page.insertText("Open my calculator");
+  const connecting='inside.querySelector(".write").hasAttribute("data-connecting") && inside.querySelector(".send").disabled && !inside.querySelector(".entry textarea").readOnly';
+  assert(await evaluate(connecting));
+  assert.equal(await evaluate('getComputedStyle(inside.querySelector(".type-key"),":after").animationName'),"skydive-connect");
+  await capture("connecting");
+  await press("Enter");
+  await click(".send");
+  assert.deepEqual(await evaluate("fixture.sent"),[]);
+  await evaluate("fixture.ready(false)");
+  await wait(150);
+  assert(await evaluate('!inside.querySelector(".retry-text").hidden && inside.querySelector(".send").disabled'));
+  await click(".retry-text");
+  assert.equal(await evaluate("fixture.starts"),2);
+  await evaluate("fixture.ready(true)");
+  await wait(150);
+  assert(await evaluate('inside.querySelector(".entry textarea").value==="Open my calculator" && !inside.querySelector(".send").disabled'));
   assert.deepEqual(await evaluate("fixture.sent"),[]);
   await capture("idle");
   await press("Enter");
@@ -149,8 +174,17 @@ async function run(){
   assert(await evaluate('inside.querySelector(".write").hidden && fixture.live'));
   await press("Space",["control","shift"]);
   assert(await evaluate('!inside.querySelector(".write").hidden'));
+  assert.equal(await evaluate("fixture.starts"),2,"reopen must reuse the existing session");
   await click(".end");
   assert(await evaluate("fixture.stops===1 && !fixture.live && fixture.voice===0"));
+  await press("Space",["control","shift"]);
+  assert(await evaluate(connecting));
+  assert.equal(await evaluate("fixture.starts"),3);
+  await click(".end");
+  await evaluate("fixture.ready(true)");
+  await wait(120);
+  assert(await evaluate('fixture.stops===2 && !fixture.live && fixture.voice===0 && fixture.sent.length===2 && inside.querySelector(".write").hidden'));
+  console.log("PASS typed setup before send, input during connection, no early queue, draft retry, shortcut reuse and cancellation");
   console.log("PASS isolated Electron composer, deliberate sends, collapse, shortcut, Stop and no voice launch");
   win.destroy();
 }

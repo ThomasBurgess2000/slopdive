@@ -5,7 +5,7 @@ Slopdive runs locally with the privileges of the signed-in desktop user. It is e
 ## Before use
 
 - Review the scripts, source commit and archive digest. A checksum beside a download can detect corruption but cannot authenticate a publisher.
-- Use a test account and disposable desktop for initial checks. Only share a display you are comfortable allowing the service to inspect and control. A typed request can grant the same desktop access as voice.
+- Use a test account and disposable desktop for initial checks. Only share a display you are comfortable allowing the service to inspect and control. Opening text mode can grant the same desktop access as voice before your first message. Your screen may show a draft while you type.
 - Use normal login and operating system permissions. Keep Chromium sandboxing enabled. Never import an existing token, profile or saved browser session.
 - Stop ends a call. Hiding the composer does not. Check the desktop sharing and microphone indicators after stopping.
 

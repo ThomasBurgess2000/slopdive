@@ -101,6 +101,8 @@ function harness(t,native) {
   desktop.startText=async(signal,current)=>{
     if(signal.aborted || !current()) return false;
     calls.push("text-connect");
+    await state.connection?.();
+    if(signal.aborted || !current())return false;
     await actions.connect();
     if(!await actions.waitForApplication() || !current())return false;
     step="text";
@@ -128,7 +130,10 @@ function harness(t,native) {
     bindFresh:(login,who,evaluator,lifetime)=>{
       const client={channel:{...nativeChannel,...desktopApplicationPlan.media},startupMs:5000,
         revoked:lifetime,exchange:native?.exchange??assert.fail};
-      lifetime.addEventListener("abort",()=>{binding=undefined;grant?.abort();grant=undefined},{once:true});
+      lifetime.addEventListener("abort",()=>{
+        binding=undefined;grant?.abort();grant=undefined;
+        state.onDetach?.();
+      },{once:true});
       return binding={login,client,onboardingComplete:()=>!!grant&&!grant.signal.aborted,
         desktopGrant:()=>grant?.signal,permissionState:()=>grant?"selected":"idle",
         requestScreenPermission:owner=>{
@@ -185,22 +190,28 @@ test("native access notices can recheck but cannot issue a launch or carry a ges
 test("typed desktop reuses the approved display, never opens audio, and requires deliberate sends",async t=>{
   const {guard,calls,state,audit}=harness(t);
   assert(!await guard.sendText("   "));
+  assert(!await guard.sendText("too early"));
   assert.deepEqual(calls,[]);
   state.gesture=false;
-  assert(!await guard.sendText("first"));
+  assert(!await guard.startText());
   assert.deepEqual(calls.splice(0),["text-gesture"]);
   state.gesture=true;
-  assert(await guard.sendText("first"),JSON.stringify(audit));
-  assert.deepEqual(calls.splice(0),["text-gesture","portal","text-connect","sent first"]);
+  assert(await guard.startText(),JSON.stringify(audit));
+  assert.deepEqual(calls.splice(0),["text-gesture","portal","text-connect"]);
   assert.equal(guard.view().voice,"text");
+  assert(!await guard.startText());
   assert(!await guard.startVoice());
+  assert(await guard.sendText("first"),JSON.stringify(audit));
+  assert.deepEqual(calls.splice(0),["text-gesture","sent first"]);
   state.gesture=false;
   assert(!await guard.sendText("ignored"));
   state.gesture=true;
   assert(await guard.sendText("second"));
   assert.deepEqual(calls.splice(0),["text-gesture","text-gesture","sent second"]);
   await guard.stop();
+  assert(!await guard.sendText("after stop"));
   assert(await guard.startVoice());
+  assert(!await guard.startText());
   assert(!await guard.sendText("during voice"));
   assert.deepEqual(calls,["gesture","portal","connection","microphone"]);
   await guard.stop();
@@ -209,8 +220,51 @@ test("typed desktop reuses the approved display, never opens audio, and requires
 test("typed launch respects usage denial before desktop access",async t=>{
   const {guard,calls,state}=harness(t);
   state.usage=()=>undefined;
+  assert(!await guard.startText());
   assert(!await guard.sendText("blocked"));
   assert.deepEqual(calls,["text-gesture"]);
+});
+
+test("a declined display releases the setup without clearing the editor, external changes still revoke",async t=>{
+  const {guard,calls,state}=harness(t);
+  const epoch=await guard.watch(-1);
+  state.onDetach=()=>guard.bindingChanged();
+  state.wait=async()=>false;
+  assert(!await guard.startText());
+  assert.equal(await guard.watch(-1),epoch);
+  assert(!await guard.sendText("not ready"));
+  assert.deepEqual(calls,["text-gesture","portal"]);
+  state.wait=async()=>true;
+  assert(await guard.startText());
+  assert.deepEqual(calls.slice(2),["text-gesture","portal","text-connect"]);
+  guard.bindingChanged();
+  assert.notEqual(await guard.watch(-1),epoch);
+  assert(!await guard.sendText("stale"));
+});
+
+test("typed setup never queues an early send, and Stop supersedes late readiness",async t=>{
+  const {guard,calls,state}=harness(t);
+  const entered=Promise.withResolvers(), release=Promise.withResolvers();
+  state.connection=()=>{entered.resolve();return release.promise;};
+  const start=guard.startText();
+  await entered.promise;
+  assert(!await guard.sendText("before frame"));
+  assert(!await guard.startText());
+  await guard.stop();
+  release.resolve();
+  assert(!await start);
+  assert(!await guard.sendText("late"));
+  assert.deepEqual(calls,["text-gesture","portal","text-connect"]);
+});
+
+test("typed preparation starts usage monitoring once and sending revalidates eligibility",async t=>{
+  const {guard,calls,state}=harness(t);
+  state.usage=()=>{calls.push("usage");return ()=>calls.push("monitor");};
+  assert(await guard.startText());
+  assert.deepEqual(calls,["text-gesture","usage","portal","text-connect","monitor"]);
+  state.allowed=false;
+  assert(!await guard.sendText("blocked"));
+  assert.deepEqual(calls.slice(5),["text-gesture"]);
 });
 
 test("usage denial precedes display and mic, an accepted call starts monitoring only after capture",async t=>{
@@ -345,6 +399,11 @@ test("text desktop sends after the first real-sized frame and handles receipts, 
       }})
   };
   const {guard,audit}=harness(t,native);
+  assert(await guard.startText(),JSON.stringify({ops,events,audit:audit.slice(-3)}));
+  assert.equal(guard.view().voice,"text");
+  assert(ops.includes("trial-image"));
+  assert(!ops.includes("send"));
+  assert.deepEqual(received,[]);
   for (const draft of ["Open Calculator","Multiply 420 by 69"]) {
     assert(await guard.sendText(draft),JSON.stringify({ops,events,audit:audit.slice(-3)}));
     await tick();

@@ -149,6 +149,13 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       ".type-key,.write button{display:inline-grid;place-items:center;background:transparent;color:var(--skydive-ink);",
       "border:0;box-sizing:border-box;padding:0;border-radius:50%;width:32px;height:32px;-webkit-app-region:no-drag}",
       ".type-key{position:fixed;z-index:2;opacity:.72}",
+      ".type-key[aria-busy=true] svg{visibility:hidden}",
+      ".type-key[aria-busy=true]:after,.write[data-connecting] .quiet:before{content:'';display:inline-block;",
+      "width:14px;height:14px;border:2px solid color-mix(in srgb,currentColor 22%,transparent);",
+      "border-top-color:currentColor;border-radius:50%;animation:skydive-connect 1s linear infinite}",
+      ".type-key[aria-busy=true]:after{position:absolute}.write[data-connecting] .quiet{display:flex;align-items:center;gap:6px}",
+      ".write[data-connecting] .quiet:before{width:10px;height:10px}",
+      ".write .retry-text{width:auto;border-radius:14px;padding:0 10px;background:color-mix(in srgb,currentColor 9%,transparent)}",
       ".type-key:hover,.type-key[aria-expanded=true],.write button:hover{opacity:1;background:color-mix(in srgb,currentColor 9%,transparent)}",
       ":host([data-unavailable]) .type-key,:host([data-unavailable]) ::slotted(button[slot=voice-launch]){",
       "color:light-dark(#ae3939,#ffaaaa)!important;opacity:1;cursor:help!important;",
@@ -298,7 +305,8 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
         "stroke-linecap":"round","stroke-linejoin":"round"}))p.setAttribute(key,val);
       svg.append(p);b.append(svg);return b;
     };
-    const key=iconButton(root,"type-key","Type to Skydive · Ctrl+Shift+Space",
+    const textTitle="Share screen and type to Skydive · Mic off · Ctrl+Shift+Space";
+    const key=iconButton(root,"type-key",textTitle,
       "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15.5h8");
     const box=element(root,"div");
     key.hidden=box.hidden=true;
@@ -322,7 +330,10 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     const tools=element(box,"div");tools.className="tools";
     const note=element(tools,"span");note.setAttribute("role","status");
     const end=element(tools,"button","Stop");end.className="end";end.hidden=true;
-    ui.text={key,box,field,send,indicator,reply,note,end,live:false,busy:false};
+    const retry=element(tools,"button","Retry");
+    retry.className="retry-text";retry.hidden=true;
+    retry.addEventListener("click",e=>{if(e.isTrusted)void connectText();});
+    ui.text={key,box,field,send,indicator,reply,note,end,retry,textTitle,live:false,busy:false,connecting:false};
     key.addEventListener("click",e=>{
       if (!e.isTrusted) return;
       if (ui?.notice) return toggleNotice(ui.notice.box.hidden);
@@ -356,60 +367,81 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     const t=ui.text, check=feedback(t.field.value,maximum);
     t.field.style.height="auto";
     t.field.style.height=Math.min(130,Math.max(31,t.field.scrollHeight))+"px";
-    t.send.disabled=t.busy || !check.valid;
+    t.send.disabled=!t.live || t.connecting || t.busy || !check.valid;
     t.field.readOnly=t.busy;
     t.box.toggleAttribute("data-live",t.live);
-    t.indicator.textContent=t.live?"Sharing screen · Mic off":"Mic off";
-    t.end.hidden=!(t.live || t.busy);
+    t.box.toggleAttribute("data-connecting",t.connecting);
+    t.key.setAttribute("aria-busy",String(t.connecting));
+    t.key.title=t.connecting?"Cancel connection":t.live?"Type to Skydive · Ctrl+Shift+Space":t.textTitle;
+    t.key.setAttribute("aria-label",t.key.title);
+    t.indicator.textContent=t.connecting?"Connecting… · Mic off":t.live?"Sharing screen · Mic off":"Mic off";
+    t.end.hidden=!(t.live || t.connecting || t.busy);
+    t.end.textContent=t.connecting?"Cancel":"Stop";
+    t.retry.hidden=t.live || t.connecting || t.busy;
     t.note.textContent=message || (t.field.value && !check.valid ? check.message :
-      t.live?"Enter to send · Shift+Enter for a new line":"Sending shares your screen and allows desktop control.");
+      t.connecting?"Setting up screen sharing and control…":
+      t.busy?"Sending…":t.live?"Enter to send · Shift+Enter for a new line":"Not connected. Your draft hasn’t been sent.");
   }
   function toggleText(show) {
     const t=ui?.text;
-    if (!t || (show && (!ui.nativeDesktop || t.key.hidden))) return;
+    if (!t || (show && (!ui.nativeDesktop || t.key.hidden || (launching && !t.live)))) return;
+    if (!show && t.connecting) return void act("stop");
     t.box.hidden=!show;
     host.toggleAttribute("data-typing",show);
     t.key.setAttribute("aria-expanded",String(show));
     if (show) {
-      if (!t.busy) updateText();
+      t.box.getRootNode().querySelector(".availability-ready")?.remove();
       t.field.focus({preventScroll:true});
+      if (!t.live && !t.busy) void connectText();
+      else updateText();
+    }
+  }
+  async function connectText() {
+    const t=ui?.text;
+    if (!t || t.box.hidden || t.live || t.busy || stopped || closing || launching ||
+        !ui.nativeDesktop || !document.hasFocus()) return;
+    // Focus the composer within the trusted opener gesture. No field value
+    // is passed with the launch. Enter during setup must never queue a send.
+    t.field.focus({preventScroll:true});
+    const ticket=launching={};
+    ++generation;
+    clearTimeout(timer);
+    t.connecting=true;
+    updateText();
+    let ready=false;
+    try {
+      ready=await target.startText()===true;
+    } catch { /* Retry stays an explicit action. */ }
+    finally {
+      if (launching===ticket && ui?.text===t) {
+        launching=undefined;
+        t.connecting=false;
+        t.live=ready;
+        updateText(ready?undefined:"Couldn’t connect. Your draft hasn’t been sent.");
+        await update();
+      }
     }
   }
   async function sendText() {
     const t=ui?.text;
-    if (!t || t.box.hidden || t.busy || stopped || closing || launching || !ui.nativeDesktop ||
-        !document.hasFocus() || !feedback(t.field.value,maximum).valid) return;
+    if (!t || !t.live || t.connecting || t.box.hidden || t.busy || stopped || closing ||
+        launching || !ui.nativeDesktop || !document.hasFocus() || !feedback(t.field.value,maximum).valid) return;
     t.field.focus({preventScroll:true});
     const draft=t.field.value;
     const ticket=launching={};
     ++generation;
     clearTimeout(timer);
     t.busy=true;
-    updateText(t.live?"Sending…":"Checking usage and display access…");
-    let ok=false, progressTimer;
-    async function progress(){
-      if (launching!==ticket) return;
-      try {
-        const stage=await target.voiceProgress();
-        if (launching!==ticket) return;
-        const message=({usage:"Checking usage…",display:"Waiting for display permission…",
-          focus:"Waiting for Codex…","text-connect":"Connecting and sharing your screen…",
-          "text-submit":"Sending…"})[stage];
-        if (message) t.note.textContent=message;
-        progressTimer=setTimeout(progress,350);
-      } catch { /* The active launch owns the outcome. */ }
-    }
+    updateText();
+    let ok=false;
     try {
-      const request=target.sendText(draft);
-      progressTimer=setTimeout(progress,350);
-      ok=await request===true;
+      ok=await target.sendText(draft)===true;
     } catch { /* Keep the draft for an explicit retry. */ }
     finally {
-      clearTimeout(progressTimer);
       if (launching===ticket && ui?.text===t) {
         launching=undefined;
         t.busy=false;
-        if (ok) {t.field.value="";t.live=true;}
+        if (ok) t.field.value="";
         updateText(ok?"Sent · Shift+Enter for a new line":"Couldn’t send. Your message is still here.");
         await update();
       }
@@ -586,10 +618,10 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     if (!desktop) ui.launch.hidden = true;
     if (desktop) {
       placeButtons(ui.nativeDesktop,view.voice==="listening");
-      const t=ui.text,live=view.voice==="text";
+      const t=ui.text,live=view.voice==="text" && view.session==="app-ready";
       if (t.live!==live) {
         t.live=live;
-        updateText(live?undefined:"Sharing stopped. Send a message to start again.");
+        updateText(live?undefined:"Sharing stopped. Reconnect to send your message.");
       }
       const textReply=live?view.reply||"":"";
       if (t.reply.textContent!==textReply) t.reply.textContent=textReply;

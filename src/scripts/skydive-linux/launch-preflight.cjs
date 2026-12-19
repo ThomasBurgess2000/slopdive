@@ -83,6 +83,7 @@ class WindowPreflight {
   #showing;
   #stopping;
   #voiceStart;
+  #releasingTextSetup = false;
   #noReply;
   #epoch = 0;
   #changed = Promise.withResolvers();
@@ -172,6 +173,14 @@ class WindowPreflight {
     return pending;
   }
 
+  bindingChanged() {
+    // A failed text start deliberately detaches its just-created binding.
+    // The pending start result updates that same composer. An extra epoch
+    // here would discard text entered while waiting for the portal. Login,
+    // policy, publication and external grant changes still invalidate it.
+    if (!this.#releasingTextSetup) this.invalidate();
+  }
+
   #notify() {
     const previous = this.#changed;
     this.#changed = Promise.withResolvers();
@@ -225,20 +234,24 @@ class WindowPreflight {
     return intent.stage;
   }
 
-  startVoice() { return this.#startCall(); }
+  startVoice() { return this.#startCall("voice"); }
+  startText() { return this.#startCall("text"); }
 
   async sendText(draft) {
     try { validateDraft(draft); } catch { return false; }
-    if (!this.#services.confirmTextGesture) return false;
-    return this.#startCall(draft);
+    return this.#startCall("send",draft);
   }
 
-  async #startCall(draft) {
+  async #startCall(action,draft) {
     const services = this.#services;
-    const typed=draft!==undefined, previous=this.#owner;
+    const typed=action!=="voice", sending=action==="send", previous=this.#owner;
+    // The keyboard gesture opens an empty, muted session. Send can only
+    // use that ready session, never initiate a call or request a grant.
     if (this.#disposed || this.#voiceStart || this.#stopping ||
-        (!typed && (previous || !services.reserveLaunch)) ||
-        (previous && (!previous.typed || !this.#interactive(previous))) ||
+        !(typed ? services.confirmTextGesture : services.reserveLaunch) ||
+        (sending ? !previous?.typed || !this.#interactive(previous) ||
+          services.companion.state.session!=="app-ready" ||
+          services.desktop.voiceState(previous.signal)!=="text" : !!previous) ||
         !services.waitForLaunch || !services.owns()) return false;
     const cancel = new AbortController();
     const login = services.connection.getConfirmedLoginSignal();
@@ -261,14 +274,16 @@ class WindowPreflight {
     const retire = () => {
       if (this.#voiceStart === intent && !started && !previous) {
         this.#forgetRequest();
-        this.#retireOwner();
+        this.#releasingTextSetup=action==="text";
+        try {this.#retireOwner();}
+        finally {this.#releasingTextSetup=false;}
       }
     };
     intent.signal.addEventListener("abort",retire,{once:true});
     try {
       if (!current() || !await (typed?services.confirmTextGesture(intent.signal):
           services.reserveLaunch(intent.signal)) || !current()) return false;
-      if (previous) {
+      if (sending) {
         if (previous!==this.#owner || !this.#interactive(previous)) return false;
         started=await advance("text-submit")==="handed-off" && this.#owner===previous;
         return started;
@@ -293,8 +308,7 @@ class WindowPreflight {
       if (!await services.waitForFocus(intent.signal) || this.#owner !== owner) return false;
       if (await advance("launch") !== "local" || this.#owner !== owner) return false;
       if (typed) {
-        if (await advance("text-connect")!=="text-ready" || this.#owner!==owner) return false;
-        started=await advance("text-submit")==="handed-off" && this.#owner===owner;
+        started=await advance("text-connect")==="text-ready" && this.#owner===owner;
       } else {
         if (await advance("mic-connect") !== "microphone-ready" || this.#owner !== owner) return false;
         started = await advance("microphone") === "microphone-started" && this.#owner === owner;
@@ -305,15 +319,12 @@ class WindowPreflight {
     finally {
       intent.signal.removeEventListener("abort",retire);
       if (this.#voiceStart === intent) {
+        retire();
         this.#voiceStart = undefined;
-        if (!started && !previous) {
-          this.#forgetRequest();
-          this.#retireOwner();
-        }
       }
       cancel.abort();
-      services.audit({phase:typed?"text-launch":"voice-launch",during:intent.stage,
-        result:started?(typed?"submitted":"listening"):"cancelled"});
+      services.audit({phase:sending?"text-send":typed?"text-launch":"voice-launch",during:intent.stage,
+        result:started?(sending?"submitted":typed?"ready":"listening"):"cancelled"});
     }
   }
 
