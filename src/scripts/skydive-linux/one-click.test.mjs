@@ -144,8 +144,43 @@ function harness(t,native) {
   };
   const guard=new WindowPreflight(services);
   t.after(async()=>{guard.dispose();await companion.shutdown()});
-  return {guard,calls,state,login,audit,companion};
+  return {guard,calls,state,login,audit,companion,services};
 }
+
+test("native access notices can recheck but cannot issue a launch or carry a gesture",async t=>{
+  const {guard,calls,state,services,audit}=harness(t);
+  services.nativeDesktop=true;
+  state.allowed=false;
+  const blocked=async notice=>{
+    const result=await guard.availability();
+    assert.deepEqual(result,{visible:false,status:"unavailable",notice});
+    assert.equal(guard.view(true),null);
+    assert.deepEqual(calls,[]);
+  };
+  await blocked("account");
+  await blocked("account");
+  assert.deepEqual(audit.map(e=>e.gateReads),[1,1]);
+  services.policy.canUseWebRtc=()=>false;
+  await blocked("policy");
+  assert.equal(audit.at(-1).gateReads,0);
+  services.policy.canUseWebRtc=()=>true;
+  const get=services.evaluations.getClient;
+  services.evaluations.getClient=()=>null;
+  await blocked("checking");
+  services.evaluations.getClient=get;
+  state.allowed=true;
+  services.portal.blocker="missing-portal";
+  await blocked("desktop");
+  services.portal.blocker=null;
+  const available=await guard.availability();
+  assert.equal(available.visible,true);
+  assert.equal(typeof available.revision,"string");
+  assert.deepEqual(calls,[]);
+  state.allowed=false;
+  await blocked("account");
+  assert.equal((await guard.checkLaunch(available.revision)).status,"stale");
+  assert.deepEqual(calls,[]);
+});
 
 test("typed desktop reuses the approved display, never opens audio, and requires deliberate sends",async t=>{
   const {guard,calls,state,audit}=harness(t);

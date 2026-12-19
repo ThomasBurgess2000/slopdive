@@ -165,6 +165,13 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       ".entry .send:hover{background:var(--skydive-ink);filter:brightness(.86)}.entry .send:disabled{opacity:.34}",
       ".write .end{margin-left:auto;width:auto;height:26px;border-radius:16px;color:light-dark(#b32520,#ff9990);",
       "background:color-mix(in srgb,#e74943 12%,transparent);font-size:12px;padding:0 12px}",
+      ".write.notice{width:min(360px,calc(100vw - 28px));padding:14px 16px;border-radius:16px}",
+      ".notice .explain{font-size:13px;margin:6px 0 12px;line-height:1.55}",
+      ".notice .retry{width:auto;height:30px;border-radius:16px;padding:0 12px;font-size:13px;",
+      "background:color-mix(in srgb,currentColor 9%,transparent)}.notice .retry:hover{background:color-mix(in srgb,currentColor 15%,transparent)}",
+      ".notice .retry:disabled{opacity:.6;cursor:progress}",
+      ".availability-ready{position:fixed;bottom:64px;left:14px;padding:8px 14px;pointer-events:none;",
+      "font-size:13px;border-radius:14px;background:var(--skydive-panel);box-shadow:0 3px 20px #0002}",
       ".write .reply{white-space:pre-wrap;overflow-wrap:anywhere;max-height:20vh;overflow:auto;margin:8px 0}",
       ".tools{font-size:12px;min-height:19px}.tools span{opacity:.76}.write[data-live] strong:before{",
       "content:'';display:inline-block;width:7px;height:7px;background:#29b17e;border-radius:50%;margin:0 7px 2px 0}",
@@ -175,6 +182,10 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       if (primary) node.className = "main";
       node.addEventListener("click", event => {
         if (!event.isTrusted) return;
+        if (ui?.notice) {
+          if (node === ui.launch) void retryNotice();
+          return;
+        }
         if (node.slot === "voice-launch" && ui?.nativeDesktop) {
           if (launching || node.dataset.state === "working") return void act("stop");
           toggleText(false);
@@ -304,7 +315,11 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     const note=element(tools,"span");note.setAttribute("role","status");
     const end=element(tools,"button","Stop");end.className="end";end.hidden=true;
     ui.text={key,box,field,send,indicator,reply,note,end,live:false,busy:false};
-    key.addEventListener("click",e=>{if(e.isTrusted)toggleText(box.hidden);});
+    key.addEventListener("click",e=>{
+      if (!e.isTrusted) return;
+      if (ui?.notice) return void retryNotice();
+      toggleText(box.hidden);
+    });
     x.addEventListener("click",e=>{if(e.isTrusted)toggleText(false);});
     end.addEventListener("click",e=>{if(e.isTrusted)void act("stop");});
     send.addEventListener("click",e=>{if(e.isTrusted)void sendText();});
@@ -438,13 +453,109 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       !ui.draft.value && !attempted && !rejected ? "" : result.message;
     return valid;
   }
+  function placeButtons(withKeyboard, listening=false) {
+    const anchor = document.querySelector("[data-skydive-anchor]");
+    const width=withKeyboard?"64px":"32px";
+    if (anchor && anchor.style.width !== width) anchor.style.width = width;
+    const box = anchor?.getBoundingClientRect();
+    const docked = box && box.x >= 0 && box.width >= 30 && box.right <= innerWidth &&
+      box.y > innerHeight / 2 && box.y < innerHeight;
+    ui.launch.hidden = !docked;
+    if (docked) {
+      ui.launch.style.left = Math.round(box.right-32) + "px";
+      ui.launch.style.top = Math.round(Math.min(innerHeight-32,box.top+box.height/2-16)) + "px";
+      ui.text.key.style.left=Math.round(box.left)+"px";
+      ui.text.key.style.top=ui.launch.style.top;
+    }
+    ui.text.key.hidden=!withKeyboard || !docked || box.width<60 || listening;
+  }
+
+  // A notice is local UI only. It never has a launch revision, a draft
+  // or a microphone gesture. A successful retry needs a new, explicit click.
+  const messages = {
+    account: "Skydive isn’t available for this account right now. Check your plan, workspace and region. If you use a VPN, its location may affect availability.",
+    "sign-in": "Sign in to Codex with an account that has Skydive access, then check again.",
+    policy: "Your current network policy doesn’t allow Skydive calls. Check with your workspace administrator.",
+    desktop: "Skydive can’t reach desktop sharing. Check your Linux desktop portal and PipeWire.",
+    checking: "Codex hasn’t confirmed Skydive access yet. Check your connection and try again."
+  };
+  function showNotice(reason) {
+    if (!ui?.notice) {
+      if (host) remove();
+      build();
+      host.setAttribute("data-voice","");
+      ui.open.hidden=true;
+      const root=ui.status.getRootNode();
+      const box=element(root,"div");
+      box.className="write notice";
+      box.hidden=true;
+      box.setAttribute("role","dialog");
+      box.setAttribute("aria-label","Skydive availability");
+      const heading=element(box,"header");
+      element(heading,"strong","Skydive availability");
+      const close=element(heading,"button","×");
+      close.className="x";
+      close.setAttribute("aria-label","Close");
+      const body=element(box,"div");
+      body.className="explain";
+      body.setAttribute("role","status");
+      const retry=element(box,"button","Check again");
+      retry.className="retry";
+      ui.notice={box,body,retry};
+      close.addEventListener("click",()=>toggleNotice(false));
+      retry.addEventListener("click",e=>{if(e.isTrusted)void retryNotice();});
+      for (const button of [ui.launch,ui.text.key]) {
+        button.title=button===ui.launch?"Check Skydive voice availability":"Check Skydive text availability";
+        button.setAttribute("aria-label",button.title);
+        button.setAttribute("aria-haspopup","dialog");
+        button.setAttribute("aria-expanded","false");
+      }
+      // The isolated microphone listener only accepts the actual launcher.
+      delete ui.launch.dataset.skydiveLauncher;
+      ui.mark.setAttribute("d",ui.glyphs.closed);
+      ui.mark.setAttribute("fill","currentColor");
+      ui.mark.setAttribute("fill-opacity",".44");
+    }
+    const n=ui.notice;
+    n.body.textContent=messages[reason] || messages.checking;
+    n.retry.disabled=false;
+    n.retry.textContent="Check again";
+    placeButtons(true);
+  }
+  function toggleNotice(show) {
+    if (!ui?.notice) return;
+    const n=ui.notice;
+    n.box.hidden=!show;
+    for (const button of [ui.launch,ui.text.key]) button.setAttribute("aria-expanded",String(show));
+    if (show) n.box.querySelector(".x").focus({preventScroll:true});
+    else (n.opener || ui.text.key).focus({preventScroll:true});
+  }
+  async function retryNotice() {
+    const n=ui?.notice;
+    if (!n || stopped) return;
+    if (n.box.hidden) n.opener=document.activeElement===ui.launch ? ui.launch : ui.text.key;
+    toggleNotice(true);
+    if (n.retry.disabled) return;
+    n.retry.disabled=true;
+    n.retry.textContent="Checking…";
+    n.body.textContent="Checking Skydive availability…";
+    await update();
+  }
   function render(view, turn) {
+    const announce=ui?.notice && !ui.notice.box.hidden;
+    if (ui?.notice) remove();
     const state = view && layout(view.stage, setupOnly, view.canRequest, view.permission);
     if (!state) return remove();
     if (!host) build();
     const { missing, expanded, composing } = state;
     const desktop = view.guestDesktop === true;
     ui.nativeDesktop = view.nativeDesktop === true;
+    if (announce && ui.nativeDesktop) {
+      const ready=element(ui.status.getRootNode(),"div","Skydive is ready. Choose voice or text to start.");
+      ready.className="availability-ready";
+      ready.setAttribute("role","status");
+      setTimeout(()=>ready.remove(),3500);
+    }
     if (ui.nativeDesktop && document.body) {
       const theme=document.documentElement.dataset.theme || document.body.dataset.theme;
       const scheme=["dark","light"].includes(theme)?theme:getComputedStyle(document.body).colorScheme;
@@ -455,21 +566,8 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     if (!expanded) folded = false;
     if (!desktop) ui.launch.hidden = true;
     if (desktop) {
-      const anchor = document.querySelector("[data-skydive-anchor]");
-      const width=ui.nativeDesktop?"64px":"32px";
-      if (anchor && anchor.style.width !== width) anchor.style.width = width;
-      const box = anchor?.getBoundingClientRect();
-      const docked = box && box.x >= 0 && box.width >= 30 && box.right <= innerWidth &&
-        box.y > innerHeight / 2 && box.y < innerHeight;
-      ui.launch.hidden = !docked;
-      if (docked) {
-        ui.launch.style.left = Math.round(box.right-32) + "px";
-        ui.launch.style.top = Math.round(Math.min(innerHeight-32,box.top+box.height/2-16)) + "px";
-        ui.text.key.style.left=Math.round(box.left)+"px";
-        ui.text.key.style.top=ui.launch.style.top;
-      }
+      placeButtons(ui.nativeDesktop,view.voice==="listening");
       const t=ui.text,live=view.voice==="text";
-      t.key.hidden=!ui.nativeDesktop || !docked || box.width<60 || view.voice==="listening";
       if (t.live!==live) {
         t.live=live;
         updateText(live?undefined:"Sharing stopped. Send a message to start again.");
@@ -604,7 +702,9 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     if (stopped || token !== generation) return state;
     const turn = fieldTurn;
     const view = await target.view();
-    if (!stopped && token === generation) render(state.visible === true ? view : null, turn);
+    if (stopped || token !== generation) return state;
+    if (state.visible===false && state.notice) showNotice(state.notice);
+    else render(state.visible === true ? view : null, turn);
     return state;
   }
   // During an explicit start only, read the existing operation's progress.
@@ -753,7 +853,11 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     const token = generation;
     // Only read the passive view while mounted. A hidden window never
     // polls the app server or repeats a gate evaluation on a timer.
-    if (host && (!pending || !ui.panel.hidden)) {
+    if (ui?.notice) {
+      // The sidebar can mount or move after the account result arrives.
+      // Only position the icons here, never poll the host for access.
+      placeButtons(true);
+    } else if (host && (!pending || !ui.panel.hidden)) {
       try {
         const turn = fieldTurn;
         const view = await target.view();
@@ -777,9 +881,28 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
   async function start() {
     await target.desktopAccess();
     let epoch = await target.watch(-1);
-    const focus = () => { if (!host && !pending && !stopped) void update(); };
+    const focus = () => { if ((!host || ui?.notice) && !pending && !stopped) void update(); };
+    let networkTimer;
+    const changed = () => {
+      if (!ui?.notice || stopped) return;
+      clearTimeout(networkTimer);
+      networkTimer=setTimeout(()=>{
+        if (ui?.notice && !stopped) void update();
+      },750);
+    };
+    const connection=window.navigator?.connection;
     const shortcut = event => {
       if (!event.isTrusted || event.repeat || !ui || !host?.hasAttribute("data-voice")) return;
+      if (ui.notice) {
+        if (event.ctrlKey && event.code==="Space" && !event.altKey && !event.metaKey) {
+          event.preventDefault();
+          void retryNotice();
+        } else if (event.key==="Escape" && !ui.notice.box.hidden) {
+          event.preventDefault();
+          toggleNotice(false);
+        }
+        return;
+      }
       if (event.ctrlKey && event.code === "Space" && !event.altKey && !event.metaKey) {
         event.preventDefault();
         if (event.shiftKey && ui.nativeDesktop) {
@@ -804,6 +927,8 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     };
     window.addEventListener("keydown", shortcut, true);
     window.addEventListener("focus", focus);
+    window.addEventListener("online", changed);
+    connection?.addEventListener("change",changed);
     window.addEventListener("blur", withdraw);
     try {
       while (!stopped && epoch !== null) {
@@ -816,6 +941,9 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     } finally {
       window.removeEventListener("keydown", shortcut, true);
       window.removeEventListener("focus", focus);
+      window.removeEventListener("online", changed);
+      connection?.removeEventListener("change",changed);
+      clearTimeout(networkTimer);
       window.removeEventListener("blur", withdraw);
       stop();
     }

@@ -21,7 +21,7 @@ async function run(){
     '<footer><span data-skydive-anchor></span></footer>'));
   win.show();
   await evaluate('('+function fixture(make,layout,feedback,paint) {
-    const state=window.fixture={sent:[],voice:0,stops:0,live:false};
+    const state=window.fixture={sent:[],voice:0,stops:0,live:false,reads:0,notice:"account"};
     // Capture only the test element for hit-testing the closed shadow.
     const real=Element.prototype.attachShadow;
     Element.prototype.attachShadow=function(...args){
@@ -29,8 +29,13 @@ async function run(){
       window.inside=root;
       return root;
     };
-    const target={desktopAccess:async()=>{},watch:async epoch=>epoch===-1?1:new Promise(()=>{}),
-      availability:async()=>({visible:true}),cancel:()=>Promise.resolve(),
+    const target={desktopAccess:async()=>{},watch:async epoch=>epoch===-1?1:new Promise(resolve=>{
+        state.changed=()=>resolve(epoch+1);
+      }),
+      availability:async()=>{
+        state.reads++;
+        return state.notice?{visible:false,status:"unavailable",notice:state.notice}:{visible:true};
+      },cancel:()=>Promise.resolve(),
       view:async()=>({stage:state.live?"composer":"launcher",guestDesktop:true,nativeDesktop:true,
         voice:state.live?"text":undefined,session:state.live?"app-ready":"closed",reply:state.live?"Calculator is open.":""}),
       startVoice:async()=>{state.voice++;return false;},voiceProgress:async()=>"text-connect",
@@ -45,9 +50,9 @@ async function run(){
   }.toString()+')('+[createLauncher,launcherLayout,draftFeedback,paintGeneratedStrip].map(f=>f.toString()).join(",")+')');
   await wait(300);
   async function click(selector) {
-    const [x,y,hit]=await evaluate('(()=>{const b=inside.querySelector('+JSON.stringify(selector)+
+    const [x,y,hit]=await evaluate('(()=>{const b='+(selector==="voice"?'document':'inside')+'.querySelector('+JSON.stringify(selector==="voice"?'[slot="voice-launch"]':selector)+
       ');const r=b.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);'+
-      'return [x,y,b.contains(inside.elementFromPoint(x,y))]})()');
+      'return [x,y,b.contains(b.getRootNode().elementFromPoint(x,y))]})()');
     assert(hit,selector+" should receive the click");
     for(const type of ["mouseDown","mouseUp"])page.sendInputEvent({type,x,y,button:"left",clickCount:1});
     await wait(120);
@@ -61,6 +66,38 @@ async function run(){
     const image=await page.capturePage({x:0,y:230,width:470,height:300});
     fs.writeFileSync(join(process.env.COMPOSER_PREVIEW,"composer-"+suffix+".png"),image.toPNG());
   }
+  assert(await evaluate('!inside.querySelector(".type-key").hidden && inside.querySelector(".notice").hidden'));
+  assert(await evaluate('!document.querySelector("[slot=voice-launch]").hasAttribute("data-skydive-launcher")'));
+  const reads=await evaluate("fixture.reads");
+  await wait(550);
+  assert.equal(await evaluate("fixture.reads"),reads,"no periodic availability checks");
+  await click("voice");
+  assert.equal(await evaluate("fixture.reads"),reads+1);
+  assert(await evaluate('!inside.querySelector(".notice").hidden && inside.querySelector(".explain").textContent.includes("account")'));
+  await capture("unavailable");
+  await press("Escape");
+  assert(await evaluate('inside.querySelector(".notice").hidden'));
+  await evaluate('fixture.notice="policy"');
+  await click(".type-key");
+  assert(await evaluate('inside.querySelector(".explain").textContent.includes("policy")'));
+  await evaluate('fixture.notice="checking"');
+  await press("Space",["control","shift"]);
+  assert(await evaluate('inside.querySelector(".explain").textContent.includes("confirmed")'));
+  await evaluate('fixture.notice=null');
+  await click(".retry");
+  const ready='!inside.querySelector(".notice") && document.querySelector("[slot=voice-launch]").dataset.skydiveLauncher==="true"';
+  assert(await evaluate(ready));
+  assert(await evaluate('inside.querySelector(".availability-ready").textContent.includes("ready")'));
+  await evaluate('fixture.notice="account"; fixture.changed()');
+  await wait(120);
+  assert(await evaluate('inside.querySelector(".notice").hidden'));
+  await evaluate('fixture.notice=null;window.dispatchEvent(new Event("online"));window.dispatchEvent(new Event("online"))');
+  const before=await evaluate("fixture.reads");
+  await wait(1000);
+  assert.equal(await evaluate("fixture.reads"),before+1);
+  assert(await evaluate(ready));
+  assert(await evaluate("fixture.voice===0 && fixture.stops===0 && !fixture.sent.length && !fixture.live"));
+  console.log("PASS blocked voice, keyboard and shortcut retry, account change and online recovery without a call");
   await click(".type-key");
   assert(await evaluate('inside.activeElement===inside.querySelector(".entry textarea")'));
   await page.insertText("Open my calculator");

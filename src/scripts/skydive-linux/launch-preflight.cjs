@@ -523,8 +523,11 @@ class WindowPreflight {
     const signal = AbortSignal.any([request.cancel.signal, request.login, AbortSignal.timeout(deadlineMs)]);
     const current = () => !signal.aborted && performance.now() < expires && this.#current(request);
     const stale = () => {
+      const retry = phase === "availability" && this.#services.nativeDesktop &&
+        this.#current(request) && this.#services.desktop?.primary();
       if (this.#request === request) this.revoke();
-      return this.#stale(phase);
+      const result = this.#stale(phase);
+      return retry ? { ...result, notice: "checking" } : result;
     };
     const connected = () => connection.getConnectionState() === "connected" &&
       connection.getPendingAccountChange() == null;
@@ -603,6 +606,17 @@ class WindowPreflight {
           this.#services.companion.state.session === "app-ready")
         request.calculatorTicket = this.#services.desktop.calculatorTicket(this.#owner.signal);
       audit({ phase, ...checks, visible });
+      // The native footer may explain a negative decision, but receives
+      // neither an actionable revision nor any identity or evaluation data.
+      if (!visible && this.#services.nativeDesktop && this.#services.desktop?.primary()) {
+        const notice = account === "signed-out" ? "sign-in" :
+          account !== "principal" ? "checking" :
+          network === "not-unrestricted" ? "policy" :
+          eligibility === "disabled" ? "account" :
+          eligibility === "eligible" ? "desktop" : "checking";
+        this.revoke();
+        return { visible: false, status: "unavailable", notice };
+      }
       if (account === "unknown" || evaluation === "unknown" || network === "unknown" ||
           (account === "principal" && eligibility === "unknown")) {
         this.revoke();

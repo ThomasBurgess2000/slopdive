@@ -22,7 +22,7 @@ and open Slopdive for me.
 I'll handle signing in and granting permissions myself.
 ```
 
-You’ll sign in separately with an account that has Skydive access. Prefer to [install it yourself](#try-a-preview)?
+You’ll sign in separately. [Skydive availability](#skydive-availability) depends on your plan, workspace and region. Prefer to [install it yourself](#try-a-preview)?
 
 ## What Slopdive does
 
@@ -33,6 +33,14 @@ We traced how the Mac client handles sessions, media timing, replies and desktop
 Slopdive downloads a fixed Codex build directly from OpenAI and prepares a separate app. You can use it with or without an existing Codex installation. It adds a launcher inside Codex, connects the Linux desktop to the Skydive service, and uses a separate profile for sign-in and settings. You need an eligible account. This project is independent of OpenAI and does not include the official desktop app or its source code.
 
 **Experimental.** The preview targets a specific desktop build. Only share a desktop you are comfortable letting Skydive see and operate. Start with an empty test session. The preview runs with your user's permissions, so a separate profile alone cannot isolate changes to files.
+
+## Skydive availability
+
+Check [OpenAI’s current availability guide](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) before installing. At the time of writing, Pro access excludes the European Economic Area, the UK and Switzerland. Business Premium seats can use Skydive in those regions. If you use a VPN, its location may affect availability.
+
+The voice and keyboard buttons stay beside the account menu even when Skydive is unavailable. Click either button to check again and see what Codex reports. If access returns, choose voice or text again to start. Checking never opens your microphone or shares your screen.
+
+Slopdive also rechecks while unavailable when you return to the window or Codex reports a network change. It uses Codex’s latest account decision. If the result seems out of date, quit Slopdive completely and reopen it.
 
 ## Before installing
 

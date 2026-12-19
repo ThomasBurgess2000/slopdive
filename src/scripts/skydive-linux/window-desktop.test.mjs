@@ -182,7 +182,8 @@ test("a view resolving after pagehide is discarded before examining presentation
   const entered = Promise.withResolvers(), late = Promise.withResolvers();
   let inspected = false, stopped = 0;
   const ui = make({
-    availability: async () => ({ get visible() { inspected = true; return false; } }),
+    availability: async () => ({ get visible() { inspected = true; return false; },
+      get notice() { inspected = true; return "checking"; } }),
     view() { entered.resolve(); return late.promise; },
     async cancel() { stopped++; },
   });
@@ -201,7 +202,8 @@ test("a later hidden revision wins over a slow view without reading the old stat
   const entered = Promise.withResolvers(), late = Promise.withResolvers();
   let previous = true, inspected = false;
   const ui = make({
-    availability: async () => previous ? { get visible() { inspected = true; return false; } } : { visible: false },
+    availability: async () => previous ? { get visible() { inspected = true; return false; },
+      get notice() { inspected = true; return "account"; } } : { visible: false },
     view() { if (!previous) return null; entered.resolve(); return late.promise; },
     async cancel() {},
   });
