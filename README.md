@@ -4,15 +4,20 @@
 
 ## The easy way
 
-Copy this prompt into Codex on your Linux PC.
+Just copy this into Codex on your Linux PC.
 
 ```text
-Clone https://github.com/gerrywastaken/slopdive and install Slopdive for me.
-Read AGENTS.md and follow the setup steps in docs/DEVELOPMENT.md.
-Check my desktop, dependencies and free space first. Ask before installing
-system packages. Set up a separate, persistent app for normal online use.
-Leave my existing Codex app and profile untouched. Run the installer’s
-doctor check and tell me how to launch Slopdive.
+Hey Codex, please download Slopdive for me from
+https://github.com/gerrywastaken/slopdive
+
+Before running any of its scripts, review the code for safety and
+check whether it will work on my PC. If you find a problem, tell me first.
+
+If everything looks good, install Slopdive separately. Leave my existing
+Codex app and profile untouched. Run the checks, add a desktop launcher
+and open Slopdive for me.
+
+I'll handle signing in and granting permissions myself.
 ```
 
 You’ll sign in separately with an account that has Skydive access. Prefer to [install it yourself](#try-a-preview)?
