@@ -31,7 +31,7 @@ def main():
         files = [str(f.relative_to(ROOT)) for f in files if f.name!='session.test.mjs']
         run('node', '--test', '--test-concurrency=4', *files, env=env)
         run(PY, "-IB", ROOT / "scripts/test-upstream.py", env=env)
-        for name in ('guest-command','guest-desktop','guest-dependencies','portal-consent','voice-viewer'):
+        for name in ('desktop-results','guest-command','guest-desktop','guest-dependencies','portal-consent','voice-viewer'):
             run(PY,'-IB',SRC / ('test-'+name+'.py'), env=env)
         print('Run test:session separately in a loopback-only namespace.',flush=True)
     if requested[0] in ('media','all'):

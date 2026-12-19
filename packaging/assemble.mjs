@@ -37,6 +37,6 @@ const remap={
   "renderer-patch.mjs":[["./browser-microphone.cjs","../helpers/browser-microphone.cjs"],
     ["./connection/outgoing.mts","../helpers/connection/outgoing.mjs"]],
 };
-for(const file of ["diagnostic-log.mjs","native-launch.mjs","skydive-entry.cjs",
+for(const file of ["diagnostic-log.mjs","native-launch.mjs","mabel-host.mjs","mabel-words.mjs","skydive-entry.cjs",
     "integrity.mjs","host-patch.mjs","renderer-patch.mjs","launcher-ui.mjs"])
   await include("src/scripts/skydive-linux/"+file,"tools/"+file,remap[file]);

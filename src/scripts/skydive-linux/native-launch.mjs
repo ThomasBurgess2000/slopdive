@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
-import {lstatSync,realpathSync} from "node:fs";
-import {mkdir, readFile, rm} from "node:fs/promises";
-import {basename,dirname,join} from "node:path";
+import {existsSync,lstatSync,realpathSync} from "node:fs";
+import {lstat, mkdir, readFile, rm} from "node:fs/promises";
+import {basename,dirname,isAbsolute,join} from "node:path";
 import {diagnosticLog} from "./diagnostic-log.mjs";
 import {spawn} from "node:child_process";
 import {createInterface} from "node:readline";
@@ -16,6 +16,19 @@ export function packagedSandbox() {
     if(file.isFile() && file.uid===0 && (file.mode & 0o7777)===0o4755 && realpathSync(path)===path)
       return path;
   }catch(e){if(e.code!=="ENOENT")throw e;}
+}
+
+// Read the user's preference before switching to the private app home.
+// The footer is opt-in. The dedicated launcher is independent of this flag.
+export async function showMabelButton(session=process.env) {
+  const config=session.XDG_CONFIG_HOME;
+  const base=config && isAbsolute(config) ? config : session.HOME && join(session.HOME,".config");
+  if (!base) return false;
+  try {
+    const file=join(base,"slopdive","config.json");
+    const info=await lstat(file);
+    return info.isFile() && info.size<=16384 && JSON.parse(await readFile(file,"utf8"))?.showMabelButton===true;
+  } catch { return false; }
 }
 
 // Launch the verified copy directly. Keep Chromium's normal sandbox and
@@ -74,6 +87,21 @@ async function launchOnce(runtime,profile,{offline=false,preview=false,id=basena
   if (supervised) env.CONDUX_SKYDIVE_RESTART="1";
   env.CONDUX_SKYDIVE_CHANNEL=check?"check":basename(profile)==="canary-profile"?"canary":basename(profile)==="stable-profile"?"stable":"preview";
   const log=env.CONDUX_SKYDIVE_DEBUG==="1" ? diagnosticLog(profile,id,nonce.slice(0,8)) : null;
+  // A single preview kit serves both layouts. The ordinary path never
+  // needs the optional worker, synthesizers or private artwork.
+  let voice;
+  const optional=env.CONDUX_SKYDIVE_CHANNEL==="canary" || env.CONDUX_SKYDIVE_CHANNEL==="preview";
+  if(optional && supervised && await showMabelButton() &&
+      existsSync(join(dirname(profile),"mabel/scene/galaxy.png"))){
+    try {
+      const {supervise}=await import("./mabel-host.mjs");
+      voice=await supervise(profile,runtime,id,log?.write);
+      env.CONDUX_SKYDIVE_MABEL=voice.path;
+      env.CONDUX_MABEL_BUTTON="1";
+    } catch {
+      log?.write("mabel-unavailable");
+    }
+  }
   const child=spawn(command,args,{stdio:["ignore","pipe","pipe"],env,cwd:profile});
   let attached=false,rendered=false,errors=[],restart=false;
   let stop;
@@ -101,7 +129,7 @@ async function launchOnce(runtime,profile,{offline=false,preview=false,id=basena
   const result=await new Promise((resolve,reject)=>{
     child.once("error",reject);
     child.once("close",(code,signal)=>resolve({code,signal}));
-  }).finally(()=>{clearTimeout(timeout);clearTimeout(stop);});
+  }).finally(async()=>{clearTimeout(timeout);clearTimeout(stop);await voice?.close();});
   if (restart && result.code===0) log?.write("app-restart");
   log?.write("app-exit",result);
   await log?.close();

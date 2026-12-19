@@ -74,7 +74,7 @@ function errorWriter() {
     body(bytes){
       if(status<400 || status>599 || !Number.isInteger(status))return;
       saveError("admission",bytes,status);
-      try{notifyLimit(JSON.parse(Buffer.from(bytes).toString("utf8")).error?.code);}
+      try{notifyLimit(JSON.parse(Buffer.from(bytes).toString("utf8")).error);}
       catch{ /* A non-JSON error is still recorded byte for byte. */ }
     },
   };
@@ -82,9 +82,23 @@ function errorWriter() {
 
 // The native desktop has a single microphone owner. Only notify the active
 // call, and never pass arbitrary peer text to UI or across renderer IPC.
-let limitListener;
-function notifyLimit(code) {
-  if(["limit_exceeded","rate_limit_exceeded"].includes(code))limitListener?.(code);
+let limitListener, unavailableListener;
+function onUnavailable(listener,signal) {
+  if(signal.aborted)return;
+  unavailableListener=listener;
+  signal.addEventListener("abort",()=>{
+    if(unavailableListener===listener)unavailableListener=undefined;
+  },{once:true});
+}
+function notifyLimit(error) {
+  // The service uses limit_exceeded for several unrelated limits.
+  // Only classify the error here. Never display arbitrary peer text.
+  const code=error?.code;
+  if(code==="limit_exceeded" && error.type==="invalid_request_error"){
+    const backlog=typeof error.message==="string" &&
+      /^too many desktop commands are awaiting results\b/i.test(error.message);
+    limitListener?.(backlog ? "command_backlog" : "request_limit");
+  }else if(["limit_exceeded","rate_limit_exceeded"].includes(code))limitListener?.(code);
 }
 function onLimit(listener,signal) {
   if(signal.aborted)return;
@@ -93,7 +107,7 @@ function onLimit(listener,signal) {
     if(limitListener===listener)limitListener=undefined;
   },{once:true});
 }
-module.exports={prefix,event,trace,saveError,errorWriter,onLimit};
+module.exports={prefix,event,trace,saveError,errorWriter,onLimit,onUnavailable};
 
 // Ordinary frames contribute only the type and counts. The private error
 // file is the sole exception and accepts inbound service errors only.
@@ -108,7 +122,8 @@ function channel(direction,bytes) {
         info.reason=frame.error?.code;
         if(direction==="in"){
           info.errorId=saveError("data-channel",bytes);
-          notifyLimit(info.reason);
+          notifyLimit(frame.error);
+          if(frame.error?.type==="service_unavailable_error")unavailableListener?.();
         }
       }
       if(frame?.type==="session.closed")info.reason=frame.reason;

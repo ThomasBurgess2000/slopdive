@@ -59,13 +59,13 @@ export async function stageNative(target,plugin) {
     await writeFile(join(target,name+".mjs"),code);
   }
   for(const name of ["launch-host","launch-preflight","app-restart","browser-microphone","visible-label",
-    "window-consent","guest-consent","portal-permission","portal-adapter","desktop-runtime","native-trace","worker-paths","usage"]) {
+    "window-consent","guest-consent","portal-permission","portal-adapter","desktop-runtime","native-trace","worker-paths","usage","mabel","mabel-home"]) {
     const code=await readFile(join(src,name+".cjs"),"utf8");
     await writeFile(join(target,name+".cjs"),code
       .replaceAll('require("./disposable.cjs")','require("./desktop-runtime.cjs")')
       .replace('require("./connection/outgoing.mts")','require("./connection/outgoing.mjs")'));
   }
-  for(const name of ["portal-consent","portal-request","guest-desktop","native-portal","portal-watch","native-check","usage-notice"])
+  for(const name of ["portal-consent","portal-request","guest-desktop","native-portal","portal-watch","native-check","usage-notice","mabel-speech","mabel-apps"])
     await copyFile(join(src,name+".py"),join(target,name+".py"));
 }
 

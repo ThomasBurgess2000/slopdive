@@ -38,6 +38,8 @@ function fieldTypes(value: Dict) {
     .slice(0,32).map(([k,v]) => k+"="+(Array.isArray(v) ? "array" : v === null ? "null" : typeof v)).sort();
 }
 
+export type DesktopOutcome = "succeeded" | "failed" | "skipped";
+type Report = (id: string, status: DesktopOutcome, current: () => boolean) => Promise<void>;
 export type GuestDisplay = {
   kind: "guest";
   nativeDesktop?: boolean;
@@ -52,6 +54,7 @@ export type GuestDisplay = {
 // arguments, screen contents or executable objects enter a presentation.
 export class GuestInput {
   #display?: GuestDisplay;
+  #report?: Report;
   #frames = new Set<number>();
   #permitted?: () => boolean;
   #pending = new WeakMap<Update, { command: Dict; stamp: number; batch: number }>();
@@ -59,9 +62,10 @@ export class GuestInput {
   #cancelled = new Set<string>();
   #tail = Promise.resolve();
 
-  bind(display: GuestDisplay, live: () => boolean) {
+  bind(display: GuestDisplay, live: () => boolean, report?: Report) {
     if (this.#display || display.signal.aborted || !live()) throw Error("Guest grant unavailable");
     this.#display = display;
+    this.#report = report;
     this.#permitted = live;
     display.signal.addEventListener("abort", () => this.close(), {once:true});
   }
@@ -121,37 +125,59 @@ export class GuestInput {
     this.#begun.delete(id);
     const info = {batch,type,frame:stamp || null,fields:fieldTypes(command)};
     if (!fresh && !continued) { display.trace("command-retired",info); return; }
-    if (type === "computer.label" || type === "computer.clear" || type === "computer.annotations.clear" ||
-        ["computer.rect","computer.box","computer.fill","computer.line","computer.circle","computer.polyline"].includes(type)) {
-      display.trace(type === "computer.label" ? "reply" : "annotation", info);
-      if (type === "computer.label" && update.kind !== "ready") {
-        display.trace("label-failed",info);
-        return;
-      }
-      this.#tail = this.#tail.then(async () => {
-        if (display !== this.#display || !this.#permitted?.() || display.signal.aborted || this.#cancelled.has(id)) return;
-        const result = await display.apply(command);
-        display.trace(result === "displayed" ? (type === "computer.label" ? "label-shown" : "annotation-shown") :
-          result === "cleared" ? "label-cleared" : "label-failed", info);
-      }).catch(() => { display.trace("label-failed",info); });
-      return;
-    }
-    if (!["computer.move","computer.click","computer.drag","computer.scroll","computer.text",
-          "computer.press","computer.hold","computer.release","computer.hotkey"].includes(type)) {
+    const visual = ["computer.label","computer.clear","computer.annotations.clear","computer.rect",
+      "computer.box","computer.fill","computer.line","computer.circle","computer.polyline"].includes(type);
+    const input = ["computer.move","computer.click","computer.drag","computer.scroll","computer.text",
+      "computer.press","computer.hold","computer.release","computer.hotkey"].includes(type);
+    if (!input && !visual) {
+      // An inspection or review has its own output contract. Never pretend
+      // that an unknown command was handled as an ordinary input.
       display.trace("unsupported",info);
       return;
     }
-    if (!stamp) { display.trace("unmatched-picture",info); return; }
-    display.trace("requested",info);
+    const label = type === "computer.label";
+    if (visual) display.trace(label ? "reply" : "annotation",info);
+    else display.trace(stamp ? "requested" : "unmatched-picture",info);
+    const current = () => display === this.#display && !display.signal.aborted &&
+      !this.#cancelled.has(id) && this.#permitted?.() === true;
+    // Only the receiver's accepted final command reaches this queue. Keep
+    // the completion fence inside it, after the whole portal operation.
     this.#tail = this.#tail.then(async () => {
-      if (display !== this.#display || !this.#permitted?.() || display.signal.aborted ||
-          this.#cancelled.has(id) || !this.#frames.has(stamp)) return;
-      const result = await display.apply(command);
-      display.trace(result === "submitted" ? "submitted" : result === "unsupported" ? "unsupported" : "rejected",info);
-    }).catch(() => { display.trace("input-failed",info); this.close(); });
+      if (!current()) return;
+      let outcome: DesktopOutcome;
+      if (input && (!stamp || !this.#frames.has(stamp))) {
+        outcome = "skipped";
+      } else if (label && update.kind !== "ready") {
+        display.trace("label-failed",info);
+        outcome = "failed";
+      } else {
+        const result = await display.apply(command);
+        if (!current()) return;
+        if (visual) {
+          const clear = type === "computer.clear" || type === "computer.annotations.clear";
+          const ok = result === (clear ? "cleared" : "displayed");
+          display.trace(!ok ? "label-failed" : clear ? "label-cleared" : label ? "label-shown" : "annotation-shown",info);
+          outcome = ok ? "succeeded" : "failed";
+        } else {
+          display.trace(result === "submitted" ? "submitted" : result === "unsupported" ? "unsupported" : "rejected",info);
+          outcome = result === "submitted" ? "succeeded" : "failed";
+        }
+      }
+      if (!this.#report || !current()) return;
+      try {
+        await this.#report(id,outcome,current);
+        if (current()) display.trace("result-sent",{batch,type,result:outcome});
+      } catch {
+        if (current()) {
+          display.trace("result-send-failed",{batch,type,result:outcome});
+          this.close();
+        }
+      }
+    }).catch(() => { display.trace(visual ? "label-failed" : "input-failed",info); this.close(); });
   }
 
   close() {
+    this.#report = undefined;
     this.#display = this.#permitted = undefined;
     this.#pending = new WeakMap();
     this.#begun.clear();

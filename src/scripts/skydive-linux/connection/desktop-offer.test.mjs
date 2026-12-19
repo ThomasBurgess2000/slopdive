@@ -5,7 +5,7 @@ import { createDesktopOffer, LinuxSignallingClient, prepareDesktopStartup, prepa
 const offer = Object.freeze({type: "offer", sdp: "local-untransmitted-description"});
 const principal = Object.freeze({accountId: "offline-account", userId: "offline-user"});
 
-function fixture(intercept, policy = () => true, report, beginExchange) {
+function fixture(intercept, policy = () => true, report, beginExchange, mabel) {
   const revoke = new AbortController();
   let permitted = false, lookups = 0, attempts = 0;
   const wrapper = {
@@ -16,7 +16,7 @@ function fixture(intercept, policy = () => true, report, beginExchange) {
     },
   };
   const transport = createDesktopOffer({
-    expectedPrincipal: principal, revoked: revoke.signal, report, beginExchange,
+    mabel, expectedPrincipal: principal, revoked: revoke.signal, report, beginExchange,
     assertCurrent() { if (!permitted) throw Error("no permission"); },
     get fetchWrapper() { lookups++; return wrapper; },
   });
@@ -221,4 +221,26 @@ test("overlap and post-revocation dispatch are both rejected", async () => {
   release();
   await assert.rejects(first, {name: "AbortError"});
   assert.equal(f.attempts, 1);
+});
+
+test("Mabel adds only the fixed voice preference to the existing context",async()=>{
+  const requests=[];
+  for(const choice of [undefined,true]){
+    const f=fixture((url,init)=>{
+      init.onDispatch();
+      requests.push(JSON.parse(JSON.stringify({url,body:init.body})));
+      throw Error("offline");
+    },undefined,undefined,undefined,choice);
+    f.allow();
+    await assert.rejects(send(f));
+  }
+  const [normal,mabel]=requests;
+  assert.equal(normal.body.session.context,prepareDesktopStartup().context.description);
+  assert.ok(mabel.body.session.context.startsWith(normal.body.session.context));
+  assert.match(mabel.body.session.context,/<fast>.*<expressive>/);
+  assert.match(mabel.body.session.context,/neighbours/);
+  assert.match(mabel.body.session.context,/dry, matter-of-fact drawl/);
+  assert.match(mabel.body.session.context,/Spotlight/);
+  mabel.body.session.context=normal.body.session.context;
+  assert.deepEqual(normal,mabel);
 });

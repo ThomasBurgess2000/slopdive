@@ -128,7 +128,9 @@ class WindowAccess {
     // No generic dispatch function. The product implementation must use
     // the host's ordinary wrapper with these exact constraints. Reading
     // the wrapper at construction time fails before any registration.
+    const chooser = this.#host.chooser;
     const operation = createDesktopOffer(Object.freeze({
+      get mabel() { return nativeDesktop && chooser?.mabelActive === true ? true : undefined; },
       get fetchWrapper() { assertCurrent(); return wrapper; },
       expectedPrincipal: Object.freeze({ accountId: principal.accountId, userId: principal.userId }),
       beginExchange: json => {
@@ -223,7 +225,7 @@ class WindowAccess {
       throw Error("Permission unavailable");
     }
     if (this.#job) throw Error("Permission already owned");
-    const request = onlineProfile() ? this.#host.chooser.start() : offlineRequest();
+    const request = onlineProfile() ? this.#host.chooser.start(this.#host.home) : offlineRequest();
     const shown = Promise.withResolvers(), finished = Promise.withResolvers(), drained = Promise.withResolvers();
     const job = this.#job = { entry, owner, drained: drained.promise, closing: false };
     this.#result = "pending";

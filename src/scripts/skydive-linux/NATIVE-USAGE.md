@@ -69,3 +69,13 @@ receive raw errors. A write failure must leave the call's outcome unchanged.
 Use `node usage.test.mjs`, `node one-click.test.mjs` and
 `/usr/bin/python3 -IB test-overlay-stop.py` for local regression checks.
 Never force a real account to reach a limit to test the warnings.
+
+## Command backlog
+
+A data-channel invalid_request_error with code limit_exceeded can mean
+the service is still awaiting desktop results. The active client classifies
+this separately, warns that remaining actions were skipped and offers no
+account recovery link. Other request limits of this type also remain separate
+from account exhaustion. The diagnostic event is session-limit. Check the
+matching raw error, the last desktop actions and outbound
+computer.command.results frames before retrying anything with side effects.

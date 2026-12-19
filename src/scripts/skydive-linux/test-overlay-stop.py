@@ -21,7 +21,18 @@ def run_test(directory):
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, Gtk, GLib
-    overlay = runpy.run_path(str(directory / "guest-desktop.py"))["Overlay"]
+    desktop = runpy.run_path(str(directory / "guest-desktop.py"))
+    overlay = desktop["Overlay"]
+    placement = desktop["mabel_position"]
+    work = SimpleNamespace(x=1200, y=560, width=1280, height=800)
+    assert placement(work, None) is None and placement(work, work) is None
+    app = SimpleNamespace(x=1430, y=616, width=740, height=410)
+    left, top, size, faces_left = placement(work, app)
+    assert not faces_left and left > work.x and top > app.y + app.height
+    app.x, app.height = 1200, 744
+    right, _, _, faces_left = placement(work, app)
+    assert faces_left and right > app.x + app.width
+    print("PASS portrait follows available space and avoids foreground windows", file=sys.stderr)
     emit = runpy.run_path(str(directory / "native-portal.py"))["emit"]
 
     def settle():
@@ -72,7 +83,15 @@ def run_test(directory):
         bar = overlay.__new__(overlay)
         bar.geometry = screen
         bar.workarea = screen
+        os.environ["CONDUX_MABEL_BAR"] = "1" if edge == "right" or typed else "0"
         bar.build(Gtk, Gdk, emit)
+        assert any(child.get_name() == "mabel" for child in bar.box.get_children()) == (edge == "right" or typed)
+        if bar.badge:
+            assert isinstance(bar.badge.get_child(), Gtk.Image)
+            bar.mabel_home(True)
+            assert not bar.badge.get_visible()
+            bar.mabel_home(False)
+            assert bar.badge.get_visible()
         if typed:
             bar.text_mode()
             bar.text_mode()
@@ -94,6 +113,9 @@ def run_test(directory):
                 panel.show_all()
                 panel.get_window().raise_()
                 settle()
+            if bar.badge:
+                pointer(bar.badge,bar)
+                assert bar.stop.get_sensitive()
             pointer(bar.fold,bar)
             assert bar.collapsed
             pointer(bar.fold,bar)
@@ -134,5 +156,5 @@ if __name__ == "__main__":
                     print(line)
                 else:
                     messages.append(json.loads(line))
-            assert messages == [["DESKTOP_STOP", {}]] * 5, messages
+            assert messages == [["DESKTOP_STOP", {}]] * 3 + [["MABEL_HOME", {}], ["DESKTOP_STOP", {}]] * 2, messages
             print("PASS Exactly one Stop per bar through the native control pipe")

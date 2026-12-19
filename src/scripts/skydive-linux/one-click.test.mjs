@@ -337,7 +337,7 @@ test("text desktop sends after the first real-sized frame and handles receipts, 
   const {Duplex,PassThrough}=await import("node:stream");
   const {encodeInput,prepareDesktopStartup}=await import("./connection/outgoing.mts");
   const child=new EventEmitter(),input=new PassThrough(),replies=new PassThrough();
-  const ops=[],received=[],applied=[],events=[];
+  const ops=[],received=[],results=[],applied=[],events=[];
   let frame=0;
   child.stdio=[null,null,null,Duplex.from({readable:replies,writable:input}),new PassThrough()];
   child.stdio[4].on("data",()=>assert.fail("unexpected audio"));
@@ -363,8 +363,13 @@ test("text desktop sends after the first real-sized frame and handles receipts, 
         reply(op,{accepted:true,generation:++frame});reply("captured",{ms:frame,generation:frame});break;
       case "send": {
         const body=JSON.parse(Buffer.from(data,"base64"));
-        received.push(body);
         reply("sent");
+        if(body.type==="computer.command.results"){
+          results.push(body);
+          break;
+        }
+        assert.equal(body.type,"input.text.append");
+        received.push(body);
         message({type:"input.accepted",client_event_id:body.event_id,delivery:"inference_transport"});
         message({type:"computer.commands",batch_seq:received.length,updates:[
           {op:"ready",command_id:"move-"+received.length,input_video_capture_ntp_ms:frame,
@@ -410,10 +415,22 @@ test("text desktop sends after the first real-sized frame and handles receipts, 
     assert.equal(received.at(-1).type,"input.text.append");
     assert.equal(received.at(-1).source,"typed");
     assert.equal(received.at(-1).text,draft);
+    assert.equal(results.length,2*received.length);
+    const ids=["move-"+received.length,"reply-"+received.length];
+    for(const [i,packet] of results.slice(-2).entries()){
+      assert.equal(packet.results.length,1);
+      const [result]=packet.results;
+      assert.equal(result.command_id,ids[i]);
+      assert.equal(result.status,"succeeded");
+      assert(result.timestamp>0 && result.timestamp<=Number(process.hrtime.bigint())/1e9);
+      assert.deepEqual(Object.keys(result).sort(),["command_id","status","timestamp"]);
+    }
     assert.equal(guard.view().voice,"text");
   }
   assert(ops.indexOf("trial-image")<ops.indexOf("send"));
   assert.deepEqual(applied,["computer.move","computer.label","computer.move","computer.label"]);
+  assert.equal(events.filter(stage=>stage==="result-sent").length,4);
+  assert.equal(new Set([...results,...received].map(x=>x.event_id)).size,6);
   await guard.stop();
   assert(ops.includes("application-close") && ops.includes("stop"),JSON.stringify(ops));
   assert(events.includes("display-closed"));

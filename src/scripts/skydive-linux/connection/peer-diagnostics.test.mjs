@@ -11,11 +11,12 @@ async function fixture(t) {
   const old=process.env.CONDUX_SKYDIVE_DEBUG;
   process.env.CONDUX_SKYDIVE_DEBUG="1";
   const child=new EventEmitter(), input=new PassThrough(), replies=new PassThrough();
-  const lines=[],ops=[];
+  const lines=[],ops=[],frames=[];
   child.stdio=[null,null,null,Duplex.from({readable:replies,writable:input}),new PassThrough()];
   const reply=(kind,detail={})=>replies.write(JSON.stringify({kind,...detail})+"\n");
   input.on("data",chunk=>{
-    const {op}=JSON.parse(chunk);
+    const {op,data}=JSON.parse(chunk);
+    if(op==="send")frames.push(JSON.parse(Buffer.from(data,"base64").toString()).type);
     ops.push(op);
     if(op==="display-start")reply(op,{started:true});
     if(op==="stream-stop")reply(op);
@@ -42,7 +43,7 @@ async function fixture(t) {
   t.mock.method(trace,"trace",(stage,detail)=>lines.push(trace.event(stage,detail)));
   const {NativePeer}=await import("./native-peer.mjs?case="+encodeURIComponent(t.name));
   const peer=new NativePeer(new AbortController().signal);
-  return {peer,reply,lines,child,ops};
+  return {peer,reply,lines,child,ops,frames};
 }
 
 test("text display admits timed video and refuses PCM and microphone activation",async t=>{
@@ -81,4 +82,25 @@ test("child error survives subsequent exit without forwarding private payloads",
   assert.deepEqual(lines.find(e=>e.stage==="peer-failed"),
     {stage:"peer-failed",reason:"gstreamer-error",component:"x264enc",code:3});
   assert(!JSON.stringify(lines).includes("SENSITIVE"));
+});
+
+test("application writes serialize telemetry, desktop results and typing, rechecking the grant before each write",async t=>{
+  const {peer,reply,ops,frames}=await fixture(t);
+  // Unnumbered sent replies release one writer at a time.
+  const first=peer.send('{"type":"telemetry.report"}');
+  const second=peer.send('{"type":"computer.command.results"}');
+  let valid=true;
+  const third=peer.send('{"type":"retired"}',()=>valid);
+  const fourth=peer.send('{"type":"input.text.append"}');
+  const retired=assert.rejects(third,/Retired/);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(ops,["send"]);valid=false;
+  reply("sent");await first;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(ops,["send","send"]);
+  reply("sent");await second;await retired;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(ops,["send","send","send"]);
+  reply("sent");await fourth;await peer.close();
+  assert.deepEqual(frames,["telemetry.report","computer.command.results","input.text.append"]);
 });

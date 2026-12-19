@@ -12,6 +12,7 @@ const { PassThrough } = require("node:stream");
 const { persistentPermitted, nativeDesktop } = require("./disposable.cjs");
 const workers=nativeDesktop && process.env.CONDUX_SKYDIVE_RELEASE ? require("./worker-paths.cjs") : null;
 
+const mabel = nativeDesktop && process.env.CONDUX_SKYDIVE_MABEL ? require("./mabel.cjs") : null;
 const descriptor = 9; // stdin/out/err followed by the six pinned directory descriptors
 const readiness = new Set(["missing-portal", "missing-media", "available"]);
 
@@ -37,7 +38,7 @@ function lines(source, accept, invalid, limit = 320) {
 // The helper remains outside the application's PID namespace. Only there
 // can the kernel identify the GNOME Shell and portal owners on the guest bus.
 const observation = /^(?:local-only|opened|prepared|dispatch|http-[1-5][0-9]{2}|workspace-denied|cancelled|no-response|not-sent|voice-started|mic-(?:ready|live|closed|unavailable|request|gesture|context|device|permission|track|worklet|stream|active|read|cancelled|unsupported|error|first)|trial-(?:captured|spawn|timeout|clock|exit-[0-9]{1,3}|signal|prompt|declined|refocus|stale|approved|invalid|launcher|unverified|verified|loaded|selected|retired|failed)|record-saved|record-failed|validation-(?:transport|channel|sdp|session|model|context|input|computer|platform|timing|reasoning|keyboard|extensions|drawing|previews|keys|hotkeys|supported|sleep|monotonic|freshness|dcid|query-channel|unspecified|unrecognized|request|missing|parameter|value|unknown|unsupported|offer|json|format|other))$/;
-function serve(stream, status, verifyGuest, notify) {
+function serve(stream, status, verifyGuest, notify, useHome) {
   let last = 0, active, closed = false;
   let clean = true;
   function reply(line) {
@@ -86,6 +87,7 @@ function serve(stream, status, verifyGuest, notify) {
     const child = spawn("/usr/bin/python3", ["-IB", ...args], {
       stdio: ["pipe", "pipe", "ignore"],
       env: { HOME, DBUS_SESSION_BUS_ADDRESS, XDG_RUNTIME_DIR, WAYLAND_DISPLAY, LANG: "C.UTF-8",
+        ...(useHome?.() ? { CONDUX_MABEL_BAR:"1" } : {}),
         ...(nativeDesktop ? { DISPLAY, XAUTHORITY, GST_REGISTRY: join(HOME,".cache","skydive-capture.bin"), GST_REGISTRY_FORK: "no" } : {}) },
     });
     const job = active = { child, finished: Promise.withResolvers() };
@@ -131,14 +133,14 @@ function inherited(identity) {
 
 // A desktop launch has no out-of-VM process. Use the same single-job
 // protocol over two anonymous streams with no listener or renderer access.
-function localPair() {
+function localPair(useHome) {
   const { Duplex } = require("node:stream");
   const a = new PassThrough(), b = new PassThrough();
   const owner = Duplex.from({readable:a, writable:b});
   const client = Duplex.from({readable:b, writable:a});
   const server = serve(owner, "available", () => {
     if (!persistentPermitted()) throw Error("Desktop instance retired");
-  });
+  }, undefined, useHome);
   client.once("close", server.stop);
   return client;
 }
@@ -147,7 +149,7 @@ function connect() {
   const identity = process.env.CONDUX_GUEST_CHOOSER_FD;
   delete process.env.CONDUX_GUEST_CHOOSER_FD;
   if (!persistentPermitted()) return;
-  const socket = nativeDesktop ? localPair() : inherited(identity);
+  const socket = nativeDesktop ? localPair(()=>!!active?.home) : inherited(identity);
   if (!socket) return;
   let active, serial = 0, status;
   const diagnostic = nativeDesktop && process.env.CONDUX_SKYDIVE_DEBUG==="1" ? require("./native-trace.cjs") : null;
@@ -217,7 +219,16 @@ function connect() {
     }
     if (event.length > 256) return stop();
     const [stage, details] = JSON.parse(event);
+    if (stage === "MABEL_APPS" && active.speech) {
+      trace("mabel-apps",details);
+      return;
+    }
+    if (stage === "MABEL_HOME" && active.speech) {
+      if (!active.speech.signal.aborted) active.home?.show();
+      return;
+    }
     if (stage === "DESKTOP_STOP") {
+      active.speech?.abort();
       trace("overlay-stop");
       active.end?.();
       return;
@@ -226,7 +237,21 @@ function connect() {
       trace("desktop-error", details);
       return;
     }
-    if (stage === "SELECTED") active.selected = true;
+    if (stage === "SELECTED" && !active.selected) {
+      active.selected = true;
+      // Warm only after a real grant. Speech still requires a displayed
+      // final label and a live session from this exact job.
+      if (active.home) {
+        active.speech = new AbortController();
+        try {
+          const job=active;
+          const lifetime=AbortSignal.any([job.lifetime.signal, job.speech.signal]);
+          diagnostic?.onUnavailable?.(()=>job.home?.unavailable(),lifetime);
+          job.speak = mabel.open(lifetime,trace,undefined,playing=>job.home?.speaking(playing),serial);
+        }
+        catch { trace("mabel-unavailable"); }
+      }
+    }
     if (stage === "SESSION_CLOSED" && details.removed === true) active.removed = true;
     if (stage === "REVOKED") active.lifetime.abort();
     if (stage !== "CURRENT") trace("portal-" + stage.toLowerCase(), details);
@@ -261,6 +286,8 @@ function connect() {
         return next;
       };
       trace("desktop-start");
+      if (job.speech) signal.addEventListener("abort", () => job.speech.abort(), {once:true});
+      const send = async command => (await call({op: "action", command})).result;
       return {
         signal, trace, kind: "guest", nativeDesktop:!!nativeDesktop,
         async read(level,typed=false) {
@@ -268,7 +295,7 @@ function connect() {
             job.typed=true;
             trace("text-display-start");
           }
-          const data = await call({op: "frame", level,...(nativeDesktop && typed?{typed:true}:{})});
+          const data = await call({op: "frame", level,...(job.home?.visible?{mabelHome:true}:{}),...(nativeDesktop && typed?{typed:true}:{})});
           if (!data) return;
           if (signal.aborted || !/^[0-9]{1,19}$/.test(data.ns) || typeof data.pixels !== "string" ||
               data.pixels.length !== 460800) throw Error("Invalid desktop image");
@@ -280,7 +307,7 @@ function connect() {
           return { pixels: Buffer.from(data.pixels, "base64"), capturedNs: BigInt(data.ns) };
         },
         async apply(command) {
-          const {result} = await call({op: "action", command});
+          const result = job.speech ? await mabel.apply(command, send, job.speak, signal) : await send(command);
           if (result==="submitted") {
             job.action=true;
             job.commands=(job.commands??0)+1;
@@ -307,19 +334,23 @@ function connect() {
         socket.write("observe " + stage + "\n");
       }
     },
-    start() {
+    get mabelActive() { return !!active?.home; },
+    start(home) {
       if (status !== "available" || active || socket.destroyed || !persistentPermitted())
         throw Error("No current guest chooser");
       let release;
       try {release=workers?.startCall()?.id;}
       catch {trace("restart-required"); throw Error("Restart for updated Skydive bridge");}
-      const job = active = { release, events: new PassThrough(), finished: Promise.withResolvers(), lifetime: new AbortController() };
+      // Snapshot this choice for the call. Switching to an app or Codex
+      // changes presentation only, never the granted session's voice mode.
+      const job = active = { release, home: mabel?.enabled() && home?.selected ? home : null, events: new PassThrough(), finished: Promise.withResolvers(), lifetime: new AbortController() };
       const id = ++serial;
       if(nativeDesktop)trace("open-portal");
       socket.write("begin " + id + "\n");
       return {
         events: job.events, closed: job.finished.promise, force: stop,
         cancel() {
+          job.speech?.abort();
           if (active === job && !socket.destroyed) socket.write("cancel " + id + "\n");
         },
       };

@@ -9,7 +9,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 
-def composer(work):
+def composer(work, scene=False):
     electron = Path(os.environ.get("SKYDIVE_TEST_ELECTRON") or HERE.parents[2] / "node_modules/electron/dist/electron")
     if not electron.is_absolute() or not electron.is_file():
         raise SystemExit("Set SKYDIVE_TEST_ELECTRON to the absolute path of a trusted Electron executable.")
@@ -24,9 +24,19 @@ def composer(work):
     if not node:
         raise SystemExit("The app restart test needs Node.js.")
     env["SKYDIVE_TEST_DIR"] = str(work)
-    for command in ([electron, HERE / "verify-composer.cjs"],
-                    [node, HERE / "verify-app-restart.mjs", electron]):
-        result = subprocess.run(["/usr/bin/xvfb-run", "-a", "-s", "-screen 0 1200x900x24 -nolisten tcp",
+    commands = [[electron, HERE / "verify-composer.cjs"],
+                [node, HERE / "verify-app-restart.mjs", electron]]
+    if scene:
+        root = Path(os.environ.get("SKYDIVE_DEV_ROOT",Path.home()/".slopdive-preview"))
+        artwork = (root / "mabel/scene").resolve(strict=True)
+        (work / "mabel").mkdir()
+        (work / "mabel/scene").symlink_to(artwork)
+        home = work / "home"
+        home.mkdir(mode=0o700)
+        env.update(HOME=str(home), TMPDIR=str(home))
+        commands = [[electron, HERE / "verify-mabel-home.cjs"]]
+    for command in commands:
+        result = subprocess.run(["/usr/bin/xvfb-run", "-a", "-s", "-screen 0 1600x1000x24 -nolisten tcp",
                                  "/usr/bin/dbus-run-session", "--", *command], env=env, timeout=45)
         if result.returncode:
             return result.returncode
@@ -36,7 +46,7 @@ def composer(work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ram", action="store_true", help="use /dev/shm for short-lived media builds")
-    parser.add_argument("action", choices=("composer", "video", "run"))
+    parser.add_argument("action", choices=("composer", "mabel", "video", "run"))
     parser.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if bool(args.args) != (args.action == "run"):
@@ -46,8 +56,8 @@ def main():
     parent = "/dev/shm" if args.ram else None
     with tempfile.TemporaryDirectory(prefix="skydive-test-", dir=parent) as folder:
         work = Path(folder).resolve()
-        if args.action == "composer":
-            return composer(work)
+        if args.action in ("composer", "mabel"):
+            return composer(work, scene=args.action == "mabel")
         if args.action == "video":
             for action in ("fetch", "build", "test", "transport", "av", "playback", "session"):
                 result = subprocess.run([HERE / "run-native-video", action, work])

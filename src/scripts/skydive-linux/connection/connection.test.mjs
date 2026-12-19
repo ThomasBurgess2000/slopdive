@@ -936,3 +936,97 @@ test("unknown desktop operations are recorded by field shape with no payload and
   assert.ok(events.some(e=>e.stage==="unsupported-event" && e.type==="future.unknown"));
   assert.doesNotMatch(JSON.stringify(events), /private string|unknown payload/);
 });
+
+test("one outcome per final desktop command, independent of speech and later pictures", async () => {
+  const {encodeDesktopResult}=await import("./outgoing.mts");
+  const mabel=(await import("../mabel.cjs")).default;
+  const gate=new CalculatorInput(), {c}=await exerciseReceiver(undefined,gate);
+  const ended=new AbortController(), applied=[], writes=[], speech=[], attempts=[];
+  const delivery=Promise.withResolvers(), voice=Promise.withResolvers();
+  const display={kind:"guest",nativeDesktop:true,signal:ended.signal,trace:(stage,data)=>attempts.push([stage,data]),
+    async apply(command){
+      applied.push(command.type);
+      if(command.type==="computer.label")return mabel.apply(command, async visual=>{
+        assert.equal(visual.text,"A private reply");return "displayed";
+      },text=>{speech.push(text);return voice.promise},ended.signal);
+      if(command.type==="computer.clear")return "cleared";
+      if(command.type==="computer.click")return delivery.promise;
+      return command.type==="computer.drag"?"rejected":"submitted";
+    }};
+  gate.guest.bind(display,()=>!ended.signal.aborted,async(id,status,current)=>{
+    assert(current());
+    writes.push(JSON.parse(encodeDesktopResult(id,status,123456789123n)));
+  });
+  gate.guest.captured(41);
+  const ready=(command_id,command,stamp=41)=>({op:"ready",command_id,command,input_video_capture_ntp_ms:stamp});
+  const click={type:"computer.click",button:"left"};
+  c.message(batch(1,begin("preview"),delta("preview","never spoken"),
+    {op:"begin",command_type:"computer.text",command_id:"type"},delta("type","partial")));
+  await drain();
+  assert.equal(writes.length,0);
+  c.message(batch(2,ready("click",click), ready("type",{type:"computer.text",text:"secret input"}),
+    ready("rejected",{type:"computer.drag"}), ready("expired",click,42),
+    view("label","<fast>A private reply</fast>"),ready("clear",{type:"computer.clear"}),
+    ready("click",click),ready("cancelled",click),{op:"cancelled",command_id:"cancelled"}));
+  await drain();
+  assert.deepEqual(applied,["computer.click"]);
+  assert.equal(writes.length,0);
+  delivery.resolve("submitted");
+  await drain();
+  assert.deepEqual(applied,["computer.click","computer.text","computer.drag","computer.label","computer.clear"]);
+  assert.deepEqual(speech,["<fast>A private reply</fast>"]);
+  assert.deepEqual(writes.map(x=>x.results),[
+    [{command_id:"click",status:"succeeded",timestamp:123.456789}],
+    [{command_id:"type",status:"succeeded",timestamp:123.456789}],
+    [{command_id:"rejected",status:"failed",code:"execution_failed"}],
+    [{command_id:"expired",status:"skipped",code:"stale_context"}],
+    [{command_id:"label",status:"succeeded",timestamp:123.456789}],
+    [{command_id:"clear",status:"succeeded",timestamp:123.456789}],
+  ]);
+  assert(writes.every(x=>x.type==="computer.command.results" && /^[A-F0-9-]{36}$/.test(x.event_id)));
+  assert.equal(new Set(writes.map(x=>x.event_id)).size,6);
+  assert.doesNotMatch(JSON.stringify(writes),/secret input|private reply|partial/);
+  assert.equal(attempts.filter(([s])=>s==="result-sent").length,6);
+  voice.resolve();
+  ended.abort();
+  c.message(batch(3,ready("late",click)));
+  await drain();
+  assert.equal(writes.length,6);
+});
+
+test("sustained desktop work reports 256 results with duplicate suppression", async()=>{
+  const {encodeDesktopResult}=await import("./outgoing.mts");
+  const gate=new CalculatorInput(), {c}=await exerciseReceiver(undefined,gate);
+  const writes=[],owner=new AbortController();
+  let count=0;
+  gate.guest.bind({kind:"guest",signal:owner.signal,trace:()=>{},
+    apply:async()=>{count++;return "submitted"}},()=>true,async(id,status)=>{
+    writes.push(encodeDesktopResult(id,status,BigInt(count)*1000000n));
+  });
+  gate.guest.captured(99);
+  for(let i=0;i<256;i++){
+    const item={op:"ready",command_id:"cmd"+i,input_video_capture_ntp_ms:99,
+      command:{type:"computer.press",key:"a"}};
+    c.message(batch(i+1,item,item));
+    await drain();
+  }
+  assert.equal(count,256);assert.equal(writes.length,256);
+  for(const [i,frame] of writes.entries()){
+    const [result]=JSON.parse(frame).results;
+    assert.equal(result.command_id,"cmd"+i);
+    assert.equal(result.status,"succeeded");
+  }
+  owner.abort();
+});
+
+test("revocation while delivery is pending suppresses late outcomes",async()=>{
+  const gate=new CalculatorInput(), {c}=await exerciseReceiver(undefined,gate);
+  const ended=new AbortController(),pending=Promise.withResolvers(),writes=[];
+  let applied=0;
+  gate.guest.bind({kind:"guest",signal:ended.signal,trace:()=>{},
+    apply:()=>{applied++;return pending.promise}},()=>true,async (...args)=>{writes.push(args)});
+  c.message(batch(1,view("first","a"),view("second","b")));
+  await drain();
+  assert.equal(applied,1);ended.abort(); pending.resolve("displayed");
+  await drain();assert.equal(applied,1);assert.equal(writes.length,0);
+});

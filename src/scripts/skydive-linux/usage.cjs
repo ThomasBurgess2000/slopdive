@@ -227,7 +227,7 @@ function present(note,signal,visible=()=>{}) {
       resolve(!signal.aborted && code===0?reply.trim():"cancel");
     });
     const detail=note.detail || (note.window && note.kind!=="denied"?"Resets "+reset(note.window.resetAt):"");
-    child.stdin.write(JSON.stringify({title:note.title,detail,confirm:!!note.confirm,
+    child.stdin.write(JSON.stringify({title:note.title,detail,commands:note.kind==="commands",confirm:!!note.confirm,
       action:note.action==="Add workspace credits"?"Add credits":note.action,
       transient:note.kind==="notice",percent:note.window?.usedPercent})+"\n");
     // Keep stdin open. Parent exit must also dismiss the floating window.
@@ -259,7 +259,7 @@ function monitor({getFetchWrapper,current,stop,openExternal,show=present,read=re
       }
     }
     if (expires) expire();
-    trace("usage-warning",{type:note.kind,threshold:note.threshold,...note.window});
+    trace(note.kind==="commands"?"session-warning":"usage-warning",{type:note.kind,threshold:note.threshold,...note.window});
     try {
       const result=await show(note,lifetime,()=>{if (!lifetime.aborted) ticket.visible=true;});
       if (signal.aborted || disposed || panel!==ticket) return false;
@@ -267,7 +267,7 @@ function monitor({getFetchWrapper,current,stop,openExternal,show=present,read=re
       if (lifetime.aborted) return false;
       if (result==="action" && actions.has(note.action))
         await openExternal(recoveryURL(note.action,owner.principal.accountId));
-      trace("usage-response",{type:note.kind,result});
+      trace(note.kind==="commands"?"session-warning-response":"usage-response",{type:note.kind,result});
       return note.confirm?result==="continue":result==="dismiss";
     } catch { trace("usage-display-failed"); return false; }
     finally { clearTimeout(timer); if (panel===ticket) panel=undefined; }
@@ -335,6 +335,15 @@ function monitor({getFetchWrapper,current,stop,openExternal,show=present,read=re
       if (ended || !valid()) return;
       ended=true;
       clearTimeout(timer);
+      if(reason==="command_backlog" || reason==="request_limit") {
+        trace("session-limit",{reason});
+        const backlog=reason==="command_backlog";
+        void display({kind:"commands",
+          title:backlog?"Skydive was waiting for desktop results":"Skydive reached a request limit",
+          detail:backlog?"Some actions were skipped. Check what ran before starting another call.":
+            "Skydive stopped. Check the last action before trying again."},login,owner);
+        return;
+      }
       trace("usage-ended",{reason});
       const until=latest?.until;
       void display({kind:"denied",title:until>now()/1000?

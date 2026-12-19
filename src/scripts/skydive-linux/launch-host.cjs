@@ -117,6 +117,8 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
   const capture = interactive && voicePermitted() ?
     require("./browser-microphone.cjs").createBrowserCapture(origin, foreground,
       stage => context.chooser?.report?.("mic-" + stage)) : undefined;
+  const home = nativeDesktop && capture && process.env.CONDUX_SKYDIVE_MABEL && require("./mabel.cjs").enabled()
+    ? require("./mabel-home.cjs").attach(origin, () => owns() && primary(), context.chooser?.trace) : undefined;
   const desktop = new context.WindowDesktop(primary, login => access?.current(login),
     interactive ? (stamp, text, signal) => require("./visible-label.cjs").verifyLabel(origin,
       () => owns() && primary() && guard.view()?.session === "app-ready", stamp, text, signal) : undefined,
@@ -134,6 +136,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
     openExternal:url=>require("electron").shell.openExternal(url),
   }) : undefined;
   const guard = new WindowPreflight({
+    mabelActive: () => context.chooser?.mabelActive,
     desktop, portal: context.portal, nativeDesktop: !!nativeDesktop,
     connection, onIdentity: context.onIdentity, evaluations: context.evaluations, network, policy,
     companion: context.companion,
@@ -205,7 +208,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
   });
   if (!context.diagnostic && !context.observe) {
     access = new WindowAccess({
-      chooser: context.chooser, evaluations: context.evaluations,
+      home, chooser: context.chooser, evaluations: context.evaluations,
       createDesktopOffer: context.createDesktopOffer, getFetchWrapper,
       attachOffer: (login, operation) => context.attachOffer(origin, login, operation),
       connection, lost: context.portal.lost, changed: () => guard.bindingChanged(),
@@ -230,6 +233,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
     windows.delete(origin);
     context.portal.lost.removeEventListener("abort", invalidate);
     if (interactive) origin.removeListener("blur", blur);
+    home?.dispose();
     usage?.dispose();
     capture?.dispose();
     guard.dispose();
@@ -266,6 +270,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
       unavailable=false;
       const result=await guard.availability();
       unavailable=result.visible===false && !!result.notice;
+      home?.update(result.visible===true);
       return result;
     }
     async restartApp() {

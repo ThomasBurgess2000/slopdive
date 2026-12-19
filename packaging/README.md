@@ -46,7 +46,7 @@ The voice button or Ctrl+Space starts voice with mic capture. The approved scree
 
 ## Support and removal
 
-`./slopdive doctor` rechecks the local preview. Report only the failure stage and app version. Detailed Skydive debug logging is disabled by default in this kit. If you explicitly use `SKYDIVE_PREVIEW_DEBUG=1 ./slopdive run`, the profile can contain full service errors. Keep them private. Ordinary app diagnostics can still exist.
+`./slopdive doctor` rechecks the local preview. Report only the failure stage and app version. Optional local voice previews can include reply text in their debug logs. Detailed Skydive debug logging is disabled by default in this kit. If you explicitly use `SKYDIVE_PREVIEW_DEBUG=1 ./slopdive run`, the profile can contain full service errors. Keep them private. Ordinary app diagnostics can still exist.
 
 After quitting, `./slopdive remove` sends only this preview's application copy to desktop Trash. Its separate profile is retained in `~/.slopdive-preview/profile`. Sign out in the preview first if you do not plan to use it again. To dispose of the remaining preview data, use your file manager to trash that private preview directory after quitting. Do not remove your regular Codex files. System Codex updates do not change the preview. To update Slopdive, remove the old preview with its matching launcher before preparing a new kit.
 

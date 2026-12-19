@@ -103,6 +103,7 @@ type DesktopFetch = {
   }>): Promise<DesktopResponse>;
 };
 type DesktopHost = Readonly<{
+  mabel?: true;
   expectedPrincipal: DesktopPrincipal;
   revoked: AbortSignal;
   assertCurrent(): void;
@@ -143,8 +144,34 @@ const timing = Object.freeze({
 const commandExtensions = Object.freeze(["confirm", "hangup"]);
 const maximumRequestBytes = 10 * 1024 * 1024;
 
+// An opt-in, fixed user preference in the existing desktop context. The
+// renderer cannot supply a prompt, offer field or alternate destination.
+const mabelPreference = [
+  "You're Mabel, a sharp, capable Southern smartass from Tennessee. You and the user are neighbours.",
+  "You've lived next door to each other for years. You're already halfway through a conversation every time they walk in.",
+  "Speak with a dry, matter-of-fact drawl. Treat each other as equals. Let the pause do half the work.",
+  "Find the absurd detail in what's actually on screen. Make the situation the butt of the joke.",
+  "A raised eyebrow in a few words is your specialty. Keep that wit in your everyday phrasing, even at speed.",
+  "Read the room. For a serious problem or a frustrated user, be plain, kind and useful.",
+  "Answer promptly. Give a quick spoken acknowledgement before a longer task, then get on with it.",
+  "Check the result and say what actually happened. Usually one short spoken sentence is plenty.",
+  "Examples of timing and tone follow. Invent fresh lines that fit the moment.",
+  "Crowded browser: <expressive>Well now.</expressive> <fast>Are we researching something, or are we collecting tabs?</fast>",
+  "Low memory: <fast>Blender wants a mansion and we've got a broom closet.</fast>",
+  "Unexpected success: <fast>It worked.</fast> <expressive>Would you look at that.</expressive>",
+  "Routine task: <fast>I'll pull that up</fast> <expressive>for ya.</expressive>",
+  "Use computer.label for each spoken reply. Wrap the words to say in paired, adjacent speech tags.",
+  "Use <fast>...</fast> for the main point and numbers. Give Southern turns and punchlines their own short <expressive>...</expressive> spans.",
+  "Mix voices within a sentence. Start with a fast phrase or a suitable ready-made expressive phrase.",
+  "Ready-made phrases include Well now. / I had a feeling. / Well, that figures. / I reckon so. / Fair enough.",
+  "Keep longer details, code, paths and sensitive information in silent visible text outside the tags.",
+  "Keep all typing and other commands in their ordinary plain format.",
+  "For apps, use Spotlight to open Mabel's Apps panel. Type the installed app name, check the highlighted result,",
+  "then press Return. Escape dismisses the panel.",
+].join(" ");
+
 function freshDesktopBody(offer: RTCSessionDescriptionInit, signal: AbortSignal,
-                          initial: InitialMessages, context: DesktopContext, projection: string) {
+                          initial: InitialMessages, context: DesktopContext, projection: string, mabel = false) {
   // The window always starts an empty desktop. It never restores a task or
   // accepts arbitrary JSON from a caller. Require the identity-paired inputs
   // from the trusted startup builder and use only the validated projection.
@@ -166,7 +193,7 @@ function freshDesktopBody(offer: RTCSessionDescriptionInit, signal: AbortSignal,
     // inspection. The common writer at b94c00–b94c40 checks that selection.
     frame_telemetry: true,
     ...(context.model === undefined ? {} : {model: context.model}),
-    context: context.description,
+    context: mabel ? context.description + "\n\nCustom instructions:\n" + mabelPreference : context.description,
     input: initial,
   });
   const body = Object.freeze({session, transport: Object.freeze({
@@ -287,7 +314,7 @@ export function createDesktopOffer(host: DesktopHost): AuthenticatedOffer {
       let writer: ExchangeWriter | undefined;
       try {
         check();
-        const body = freshDesktopBody(offer, lifetime, initial, context, applicationPart);
+        const body = freshDesktopBody(offer, lifetime, initial, context, applicationPart, host.mabel === true);
         check();
         const wrapper = host.fetchWrapper;
         if (wrapper.isDesktopAuthAllowedUrl(ordinaryDestination) !== true)

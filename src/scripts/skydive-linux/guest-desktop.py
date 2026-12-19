@@ -173,12 +173,14 @@ class Controls:
         else:
             self.down.remove(pair)
 
-    def release(self):
+    def release(self, *, strict=False):
         for op, code in reversed(self.down.copy()):
             try:
                 self.switch(op, code, False)
             except Exception:
                 pass
+        if strict:
+            require(not self.down)
 
     def chord(self, keys):
         symbols = [self.key(k) for k in keys]
@@ -215,6 +217,14 @@ class Controls:
             code = {"left":272, "right":273, "middle":274}[cmd.get("button","left")]
             count = cmd.get("count",1)
             require(type(count) is int and 1 <= count <= 3)
+            # The Mac DesktopAction.drag payload is a mouse button. Hold it
+            # across the subsequent move commands until release or teardown.
+            # Keep support for the older complete drag-with-destination form.
+            if kind == "computer.drag":
+                require(count == 1 and ("x" in cmd) == ("y" in cmd))
+                if "x" not in cmd:
+                    self.switch("PointerButton", code, True)
+                    return "submitted"
             for _ in range(count):
                 self.switch("PointerButton", code, True)
                 try:
@@ -243,7 +253,7 @@ class Controls:
             elif "key" in cmd:
                 self.switch("KeyboardKeysym", self.key(cmd["key"]),kind=="computer.hold")
             elif kind=="computer.release":
-                self.release()
+                self.release(strict=True)
             else:
                 raise ValueError("No hold target")
         elif kind == "computer.hotkey":
@@ -260,6 +270,7 @@ def desktop_loop(request, same, emit, overlay_factory=None):
     context = GLib.MainContext.default()
     pending = bytearray()
     capture = None
+    apps = None
     overlay = None
     last = 0
     def alive():
@@ -295,6 +306,14 @@ def desktop_loop(request, same, emit, overlay_factory=None):
                 if capture is None:
                     overlay = (overlay_factory or Overlay)(emit)
                     capture = Capture(request)
+                    if overlay_factory and overlay.badge:
+                        from pathlib import Path
+                        import runpy
+                        apps = runpy.run_path(str(Path(__file__).with_name("mabel-apps.py")))["Apps"](
+                            overlay, lambda: not request.session_closed and not request.bus.is_closed())
+                        overlay.add_apps(apps.show)
+                if overlay_factory is not None:
+                    overlay.mabel_home(item.get("mabelHome") is True)
                 if item.get("typed") is True:
                     overlay.text_mode()
                 else:
@@ -308,7 +327,9 @@ def desktop_loop(request, same, emit, overlay_factory=None):
                                           "computer.circle","computer.polyline"):
                         result = overlay.draw(command)
                     else:
-                        result=controls.apply(command,capture.size)
+                        result = apps.handle(command) if apps else None
+                        if result is None:
+                            result=controls.apply(command,capture.size)
                 except (KeyError,TypeError,ValueError,AttributeError,OverflowError,GLib.Error) as exc:
                     if overlay_factory is not None:
                         emit("DESKTOP_ERROR", reason=type(exc).__name__, component="portal-input")
@@ -321,8 +342,34 @@ def desktop_loop(request, same, emit, overlay_factory=None):
             emit("DESKTOP", answer=answer)
     finally:
         controls.release()
+        if apps:apps.close()
         if capture:capture.close()
         if overlay:overlay.close()
+
+
+def mabel_position(work, front):
+    """Keep the animated portrait clear of the active window and GNOME panels."""
+    if not front or work.width < 340 or work.height < 300:
+        return None
+    x, y = work.x, work.y
+    right, bottom = x + work.width, y + work.height
+    cx = front.x + front.width / 2
+    if front.x >= right or front.y >= bottom or front.x + front.width <= x or front.y + front.height <= y:
+        return None
+    mid = x + work.width // 2
+    offset = min(290, round(work.width * .23))
+    # Prefer the lower left, looking up and right. Use the other side if
+    # the window covers that space. Never resize another application.
+    for size in (112, 80):
+        height = size * 7 // 8
+        top = bottom - height - 10
+        for left in (mid-offset-size//2, mid+offset-size//2, x+14, right-14-size):
+            if left < x or left+size > right:
+                continue
+            if (front.y + front.height + 9 <= top or left + size + 9 <= front.x or
+                    left >= front.x + front.width + 9):
+                return (left, top, size, left + size/2 > cx)
+    return None
 
 
 class Overlay:
@@ -363,6 +410,7 @@ class Overlay:
         label {color:#f7f7fa;font: 15px Cantarell, sans-serif;}
         #text {padding:0 5px;}
         #wave {padding:1px 5px;}
+        #mabel {color:#ffd486;padding:0;min-width:36px;}
         button {min-width:24px;min-height:26px;padding:2px 6px;border:0;border-radius:17px;
           background-image:none;background-color:transparent;box-shadow:none;}
         button label {color:white;font-weight:bold;font-size:14px;}
@@ -373,6 +421,33 @@ class Overlay:
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),style,800)
         self.bar,self.box=self.popup("skydiveBar")
         self.fold = self.button(self.box,"×","Minimize Skydive",self.toggle)
+        self.perch = self.perch_timer = self.perch_sheet = None
+        self.on_home = True
+        self.badge = None
+        if os.environ.get("CONDUX_MABEL_BAR") == "1":
+            from pathlib import Path
+            self.badge = Gtk.Button()
+            self.badge.set_name("mabel")
+            self.badge.set_tooltip_text("Show Mabel")
+            self.badge.get_accessible().set_name("Show Mabel")
+            self.badge.set_can_focus(False)
+            self.badge.connect("clicked", lambda *_: self.emit("MABEL_HOME"))
+            try:
+                # Same resting pose as the home view. Only retain the thumbnail.
+                path = Path.home().parent / "mabel/scene/gold-0.webp"
+                sheet = GdkPixbuf.Pixbuf.new_from_file(str(path))
+                pose = sheet.new_subpixbuf(3*256, 5*224, 256, 224)
+                image = pose.scale_simple(40, 35, GdkPixbuf.InterpType.BILINEAR)
+                self.badge.add(Gtk.Image.new_from_pixbuf(image))
+            except (GLib.Error, OSError):
+                self.badge.add(Gtk.Image.new_from_icon_name("go-home-symbolic", Gtk.IconSize.BUTTON))
+            self.box.pack_start(self.badge, False, False, 0)
+            try:
+                self.perch_sheet = GdkPixbuf.Pixbuf.new_from_file(str(path.with_name("look-up.png")))
+                if (self.perch_sheet.get_width(), self.perch_sheet.get_height()) != (1440, 1512):
+                    self.perch_sheet = None
+            except (GLib.Error, OSError):
+                pass
         self.wave=Gtk.Image()
         self.wave.set_name("wave")
         self.paint_wave()
@@ -387,6 +462,93 @@ class Overlay:
         self.stop.set_name("stop")
         self.bar.show_all()
         self.reposition()
+
+    def add_apps(self, show):
+        self.apps_button = self.gtk.Button()
+        self.apps_button.set_can_focus(False)
+        self.apps_button.set_tooltip_text("Search apps")
+        self.apps_button.get_accessible().set_name("Search apps")
+        self.apps_button.add(self.gtk.Image.new_from_icon_name("view-app-grid-symbolic", self.gtk.IconSize.BUTTON))
+        self.apps_button.connect("clicked", lambda *_: show())
+        self.box.pack_start(self.apps_button,False,False,0)
+        self.box.reorder_child(self.apps_button, 2)
+        self.apps_button.show_all()
+        self.reposition()
+
+    def avatar(self, show):
+        if self.badge and self.badge.get_visible() != show:
+            self.badge.set_visible(show)
+            self.reposition()
+
+    def mabel_home(self, visible):
+        if not self.badge:
+            return
+        self.on_home = visible
+        if visible:
+            self.avatar(False)
+            if self.perch:
+                self.perch.hide()
+            self.perch_location = None
+        elif self.perch_sheet is None:
+            self.avatar(True)
+        elif self.perch_timer is None:
+            self.perch_location = None
+            self.next_bounds = 0
+            self.place_mabel()
+            self.perch_timer = self.glib.timeout_add(66, self.place_mabel)
+
+    def active_frame(self):
+        # GDK can expose the foreground frame on X11. On Wayland or when
+        # geometry is unknown the existing bar remains the safe fallback.
+        screen = self.bar.get_screen()
+        if not hasattr(screen, "get_active_window"):
+            return None
+        window = screen.get_active_window()
+        if window is None or window.is_destroyed():
+            return None
+        return window.get_frame_extents()
+
+    def place_mabel(self):
+        if self.on_home:
+            self.perch_timer = None
+            return False
+        now = time.monotonic()
+        if now >= self.next_bounds or self.perch_location is None:
+            self.next_bounds = now + .15
+            try:
+                where = mabel_position(getattr(self, "workarea", self.screen), self.active_frame())
+            except (self.glib.Error, RuntimeError, AttributeError):
+                where = None
+            if where is None:
+                if self.perch:
+                    self.perch.hide()
+                self.avatar(True)
+                self.perch_location = False
+                return True
+            if self.perch is None:
+                self.perch, box = self.popup("mabelPortrait")
+                self.perch.set_app_paintable(True)
+                self.portrait = self.gtk.Image()
+                box.pack_start(self.portrait, False, False, 0)
+                self.perch.add_events(self.gdk.EventMask.BUTTON_RELEASE_MASK)
+                self.perch.connect("button-release-event", lambda _, event:
+                                   self.emit("MABEL_HOME") if event.button == 1 else None)
+                self.perch.set_tooltip_text("Show Mabel")
+            if where != self.perch_location:
+                self.perch.move(where[0], where[1])
+                self.perch_location = where
+                self.last_pose = None
+        if self.perch_location:
+            _, _, width, facing_left = self.perch_location
+            index = (int(now*15) % 60 if self.motion else 0) + (60 if facing_left else 0)
+            if index != self.last_pose:
+                cell = self.perch_sheet.new_subpixbuf(index%10*144, index//10*126, 144, 126)
+                self.portrait.set_from_pixbuf(cell.scale_simple(width, width*7//8, self.pixbuf.InterpType.BILINEAR))
+                self.last_pose = index
+            if not self.perch.get_visible():
+                self.perch.show_all()
+            self.avatar(False)
+        return True
 
     def text_mode(self):
         if getattr(self, "typing", False):
@@ -589,6 +751,10 @@ class Overlay:
         return "displayed"
 
     def close(self):
+        if self.perch_timer:
+            self.glib.source_remove(self.perch_timer)
+        if self.perch:
+            self.perch.destroy()
         if self.animation:
             self.glib.source_remove(self.animation)
         for key in list(self.labels):self.remove(key)

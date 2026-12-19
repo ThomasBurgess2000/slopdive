@@ -42,6 +42,7 @@ export class NativePeer {
   #transport = false;
   #stoppingMic;
   #pending = new Map();
+  #sendTail = Promise.resolve();
   #buffer = Buffer.alloc(0);
   #failure;
   #nativeFailure;
@@ -386,13 +387,20 @@ export class NativePeer {
     return result.matched === true;
   }
 
-  async send(frame) {
+  async send(frame, current = () => true) {
     const binary = frame instanceof Uint8Array;
     if (!binary && typeof frame !== "string") throw Error("Invalid application frame");
     const bytes = Buffer.from(frame);
     if (bytes.length === 0 || bytes.length > 65536) throw Error("Invalid application frame size");
-    await this.#request({ op: "send", binary, data: bytes.toString("base64") }, "sent");
-    diagnostic?.channel("out",bytes);
+    // The child returns an unnumbered "sent". Serialize all application
+    // writes so results cannot collide with typing or startup telemetry.
+    const sent = this.#sendTail.then(async () => {
+      if (!current()) throw Error("Retired application write");
+      await this.#request({ op: "send", binary, data: bytes.toString("base64") }, "sent");
+      diagnostic?.channel("out",bytes);
+    });
+    this.#sendTail = sent.catch(() => {});
+    return sent;
   }
 
   async requestClose(frame) {

@@ -512,6 +512,9 @@ class WindowPreflight {
     let field;
     if (this.#fieldReady(owner)) field = desktop.fieldView(owner.signal);
     else this.hideGeneratedField();
+    const presentation = session === "app-ready" && forRenderer ? desktop.readReply() :
+      { reply: session === "app-ready" ? desktop.reply() : "" };
+    const mabel = this.#services.mabelActive?.() && require("./mabel.cjs");
     return { stage, guestDesktop: this.#services.voiceDesktop === true, canRequest: stage === "onboarding" && desktop.canRequest, session,
       canChooseVoice: !!this.#services.selectPair && ((voice === "available" && session === "closed") ||
         (voice === "started" && session === "app-ready" && !!desktop.calculatorTicket(owner.signal))),
@@ -523,8 +526,8 @@ class WindowPreflight {
       ...(voice === "result" && session === "app-ready" && forRenderer ?
         { product: desktop.calculatorProduct(owner.signal) } : {}),
       permission: stage === "onboarding" ? desktop.permissionState() : undefined,
-      ...(session === "app-ready" && forRenderer ? desktop.readReply() :
-        { reply: session === "app-ready" ? desktop.reply() : "" }) };
+      ...presentation,
+      ...(mabel && mabel.enabled() ? {reply:mabel.caption(presentation.reply, true)} : {}) };
   }
 
   async #check(request, phase, draft, intent) {

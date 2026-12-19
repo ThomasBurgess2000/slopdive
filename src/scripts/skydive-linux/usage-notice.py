@@ -10,7 +10,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 
 def show(note, finish):
     win = Gtk.Window(type=Gtk.WindowType.POPUP)
-    win.set_title("Skydive usage")
+    win.set_title("Skydive" if note.get("commands") else "Skydive usage")
     win.set_accept_focus(False)
     win.set_focus_on_map(False)
     win.set_keep_above(True)
@@ -64,7 +64,7 @@ def show(note, finish):
             button.set_name(key)
             button.set_valign(Gtk.Align.CENTER)
             button.set_can_focus(False)
-            button.get_accessible().set_name("Dismiss usage notice" if key == "dismiss" else caption)
+            button.get_accessible().set_name("Dismiss notice" if key == "dismiss" else caption)
             button.connect("clicked", lambda _, value=key: finish(value))
             row.pack_start(button, False, False, 0)
     display = win.get_display()

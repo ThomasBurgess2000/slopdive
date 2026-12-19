@@ -1201,3 +1201,50 @@ The verifier requires all 60 frames in order per round and four distinct
 codes across two rounds. It never prints the codes.
 The desktop ownership checks forbid signalling and require zero exchange
 calls. No result is evidence of remote media receipt or a service reply.
+
+## Native desktop completion reports
+
+The receive-only and synthetic-media findings above describe the earlier
+fixtures. Native desktop calls now send a separate result for each accepted
+final ordinary input or supported display command. The reservation binds
+the result writer to the same grant as the desktop. Previews, cancelled
+work, duplicates and callbacks after loss of ownership cannot write results.
+
+* A completed input operation means the local portal returned from the
+  whole operation, including key/button release for a simple press or click.
+  A drag can span a button-down, several moves and a separate release.
+  Mabel's local application search reports its own local handler outcome.
+  Launcher submission does not prove a new app finished opening.
+* A label completes when the local display confirms presentation and the
+  voice player has been offered the label. Synthesis and audio playback
+  run independently. A clear completes on the matching local clear result.
+* A rejected operation reports failed with execution_failed. An input
+  without a matching live captured frame reports skipped with stale_context.
+  A lost grant stops the writer. Inspection, review and canvas-list
+  payloads remain separate from these ordinary operations.
+* The native child acknowledges each local send. A result-sent log entry
+  records that local write. The service does not furnish a separate
+  per-result receipt in the trace. Verify the next live session for any
+  protocol error or renewed result backlog. Input acceptance and the
+  actual effect in the app remain different observations.
+
+The arm64 helper in Mac build 26.1217.1002610 uses the action table at
+a79d00, per-event code at a7d0d4 and a99d28, the common a8c0e0 helper,
+a delivery queue and a posted-event count. CompletedCommand contains a
+monotonic microsecond field. The resolver reads the completion record at
+365a94 and checks cancellation at 365acc. The branches at 366054, 366108,
+366198, 3664c0 and 366950 converge on 2697d8. The builder pairs command_id
+and status, adds timestamp in seconds for a timed success and includes code
+on the corresponding failures. Ordinary outcomes use the absent output
+branch. The builder can also carry review/canvas output and an optional
+held_modifiers snapshot. Linux omits those optional fields to avoid
+inventing a snapshot. The writer at 26a0fc calls 26fb90 to add type and
+event_id. These are local static observations. They do not establish that
+every indirect call in every Mac input backend behaves identically.
+
+Run verify-mac-results.py against that release's Skydive executable for the
+pinned evidence checks. Run verify-results.py in a private network namespace
+with only loopback up and the GStreamer ICE plugin available. It uses two
+local data channels to check the production send method with 256 ordered
+frames and synthetic outcomes. It accepts an optional staged connection
+directory. There is no external admission or live desktop access.

@@ -1,6 +1,6 @@
 // Local, typed application events only. No service address, account,
 // credentials, feature decision, offer, desktop action or retry logic.
-import type { Receipt } from "./decoder.mts";
+import type { Receipt, DesktopOutcome } from "./decoder.mts";
 import type { Presentation } from "./receiver.mts";
 import type { CloseObservation } from "./close.mts";
 import { maximumBytes, syntheticFrame } from "./decoder.mts";
@@ -232,6 +232,27 @@ export function encodeInput(text: string, signal: AbortSignal, submissionID?: st
   if (new TextEncoder().encode(frame).length > maximumBytes) throw Error("Input frame too large");
   signal.throwIfAborted();
   return Object.freeze({ receipt: Object.freeze({ clientEventID, submissionID }), frame });
+}
+
+// Mac 26.1217.1002610, 2697d8 -> 26a0fc -> 26fb90. Ordinary
+// operations report a single result. A timestamp, when available, is
+// monotonic microseconds expressed as seconds, never the capture NTP time.
+export function encodeDesktopResult(commandID: string, status: DesktopOutcome, completedNs?: bigint) {
+  const command_id = id(commandID);
+  if (status !== "succeeded" && status !== "failed" && status !== "skipped")
+    throw Error("Unsupported desktop outcome");
+  const micros = status === "succeeded" && completedNs !== undefined ? Number(completedNs / 1000n) : undefined;
+  if (micros !== undefined && (!Number.isSafeInteger(micros) || micros <= 0))
+    throw Error("Invalid desktop completion time");
+  const frame = JSON.stringify({
+    type: "computer.command.results", event_id: newEventID(),
+    results: [{command_id, status,
+      ...(micros === undefined ? {} : {timestamp:micros / 1_000_000}),
+      ...(status === "failed" ? {code:"execution_failed"} :
+        status === "skipped" ? {code:"stale_context"} : {})}],
+  });
+  if (new TextEncoder().encode(frame).length > maximumBytes) throw Error("Desktop result too large");
+  return frame;
 }
 
 export function encodeClose(signal: AbortSignal) {

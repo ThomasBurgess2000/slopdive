@@ -270,3 +270,21 @@ test("a visible paused period accepts a fresh voice action only for the same per
     instance.dispose();
   }
 });
+
+test("queued desktop commands never produce a quota warning or a usage link",async t=>{
+  const {instance,owner,seen,call}=fixture(t,[status(window(43,604800))]);
+  const started=await instance.authorize(owner);
+  started();
+  trace.channel("in",Buffer.from(JSON.stringify({type:"error",error:{
+    type:"invalid_request_error",code:"limit_exceeded",
+    message:"Too many desktop commands are awaiting results. The remaining actions were skipped. Check what ran before retrying."
+  }})));
+  call.abort();
+  const {note,signal}=seen.at(-1);
+  assert.equal(note.kind,"commands");
+  assert.match(note.title,/desktop results/);
+  assert.match(note.detail,/skipped/);
+  assert.equal(note.action,undefined);
+  assert.equal(note.until,undefined);
+  assert.equal(signal.aborted,false);
+});

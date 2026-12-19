@@ -42,7 +42,7 @@ export class NativePeer {
   surface(generation: number, kind: "edit", action: SurfaceEdit): Promise<boolean>;
   surface(generation: number, kind: "band"): Promise<Uint8Array | false>;
   compare(digits: string): Promise<boolean>;
-  send(frame: Uint8Array | string): Promise<void>;
+  send(frame: Uint8Array | string, current?: () => boolean): Promise<void>;
   requestClose(frame: string): Promise<void>;
   sample(): Promise<MediaSample & { standby?: MediaSample; pictureReferences?: number }>;
   close(): Promise<void>;

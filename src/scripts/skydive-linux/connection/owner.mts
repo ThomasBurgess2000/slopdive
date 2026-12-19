@@ -3,7 +3,7 @@
 // This module has no URLs, tokens, renderer IPC or fallback remote peer.
 import { monotonicNs, NativePeer, validPCM } from "./native-peer.mjs";
 import { ordinaryTiming, withinLifetime } from "./admission.mts";
-import { AttemptEvidence, scheduleStartupTiming, prepareDesktopStartup, ReplyObservation, writeDeferredInputs } from "./outgoing.mts";
+import { AttemptEvidence, encodeDesktopResult, scheduleStartupTiming, prepareDesktopStartup, ReplyObservation, writeDeferredInputs } from "./outgoing.mts";
 import type { InitialMessages } from "./outgoing.mts";
 import { CloseDrain } from "./close.mts";
 import type { CloseObservation } from "./close.mts";
@@ -697,7 +697,20 @@ class Reservation implements NativeReservation {
     let trace: GuestDisplay["trace"] | undefined;
     const bindDesktop = (display: GuestDisplay) => {
       if (!active() || attached || display.kind !== "guest") throw Error("Display unavailable");
-      this.#calculator.guest.bind(display, active);
+      this.#calculator.guest.bind(display, active, display.nativeDesktop ? async (id, status, current) => {
+        const writable = () => current() && this.#ready && !this.#closing;
+        if (!writable()) throw Error("Desktop result retired");
+        try {
+          const frame = encodeDesktopResult(id, status, status === "succeeded" ? monotonicNs() : undefined);
+          await this.#peer.send(frame, writable);
+        } catch (error) {
+          if (writable()) {
+            display.trace("result-transport-failed",{result:status});
+            this.#abort();
+          }
+          throw error;
+        }
+      } : undefined);
       trace = display.trace;
       attached = true;
     };
