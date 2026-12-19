@@ -134,7 +134,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
     openExternal:url=>require("electron").shell.openExternal(url),
   }) : undefined;
   const guard = new WindowPreflight({
-    desktop, portal: context.portal,
+    desktop, portal: context.portal, nativeDesktop: !!nativeDesktop,
     connection, onIdentity: context.onIdentity, evaluations: context.evaluations, network, policy,
     companion: context.companion,
     bindFresh: context.online && !context.observe && !context.diagnostic ?

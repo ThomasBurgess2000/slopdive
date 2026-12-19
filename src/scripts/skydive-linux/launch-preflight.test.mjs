@@ -87,6 +87,32 @@ test("the binding refuses a regular process before reading any account services"
 const stale = { visible: false, status: "stale" };
 const hidden = { visible: false, status: "unavailable" };
 
+test("a slow native availability check leaves a retry and discards a late answer",
+  {timeout:9000}, async t=>{
+    const {guard,services}=subject(t);
+    services.nativeDesktop=true;
+    services.desktop={primary:()=>true};
+    const answer=Promise.withResolvers();
+    services.policy.canUseWebRtc=()=>answer.promise;
+    const hold=setTimeout(()=>answer.resolve(true),8000);
+    t.after(()=>clearTimeout(hold));
+    assert.deepEqual(await guard.availability(),{...stale,notice:"checking"});
+    answer.resolve(true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(guard.view(true),null);
+    assert.deepEqual(await guard.availability(),{...hidden,notice:"sign-in"});
+  });
+
+test("only the primary native window receives a signed-out explanation",async t=>{
+  const {guard,services}=subject(t);
+  services.nativeDesktop=true;
+  services.desktop={primary:()=>true};
+  assert.deepEqual(await guard.availability(),{...hidden,notice:"sign-in"});
+  services.desktop.primary=()=>false;
+  assert.equal((await guard.availability()).notice,undefined);
+  assert.equal(guard.view(true),null);
+});
+
 test("signed-out account stays hidden across a recheck, duplicate and replay", async t => {
   const { guard, events, calls } = subject(t);
   const { revision, ...state } = await guard.availability();

@@ -11,7 +11,7 @@ Run `./dev` in the Slopdive checkout. The actions below are also available as su
 1. **Prepare** builds a private candidate from the same verified download as the preview.
    Repeat after a Slopdive source update. Preparation never starts the app.
 2. **Test** opens the candidate using a persistent separate profile. On first
-   use, sign in normally. One click beside the account menu requests a call.
+   use, sign in normally. When access is available, one click beside the account menu requests a call.
    The launcher shows progress in place. Click again to cancel. GNOME may
    request a monitor and remote interaction, and Chromium may request mic
    access. Allow these only for a desktop you intend to share. A valid saved
@@ -28,6 +28,20 @@ Run `./dev` in the Slopdive checkout. The actions below are also available as su
    profile. **Rollback** switches the next launch to the previous release.
    Neither action replaces the installed package, changes a running app or
    migrates a profile. Rollback is for the runtime, not profile data.
+
+### When Skydive is unavailable
+
+The keyboard and voice buttons stay beside the account menu in the primary
+desktop window. If access is unavailable, either button or shortcut rechecks
+Codex's current decision and explains the result. **Check again** only checks
+availability. Once access returns, press the desired control again to begin.
+
+The launcher listens for account, policy and evaluation updates. While
+unavailable, it also rechecks when the window regains focus or the renderer
+reports a network change. This reads the latest decision Codex has published.
+It cannot force a new server evaluation. If the result seems out of date,
+quit the canary fully and reopen it. The launcher never inspects IP addresses,
+identifies VPN services or treats a network change as permission.
 
 `status` shows build IDs. `doctor` verifies the candidate's package tree
 and local media dependencies. Preparation, doctor, promotion and rollback always

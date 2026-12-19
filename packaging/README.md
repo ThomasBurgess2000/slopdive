@@ -30,9 +30,13 @@ Compare the download's SHA-256 against a value received independently from the m
 2. `./slopdive prepare` downloads and builds the private app. It does not launch it. Keep the extracted kit as your launcher.
 3. `./slopdive doctor` verifies the app, both archives and native media support.
 4. Optionally use `./slopdive smoke` for an offline startup check. This uses a temporary display and profile, disables networking and closes automatically. Investigate any failure before proceeding.
-5. **`./slopdive run` opens the normal networked app.** Sign in inside its separate, persistent profile. If the account is ineligible or no button is shown, stop.
+5. **`./slopdive run` opens the normal networked app.** Sign in inside its separate, persistent profile. If Skydive is unavailable, click either Skydive button to recheck access.
 
 On Ubuntu 24.04 amd64, if the GStreamer ICE plugin is missing, prepare downloads the matching Ubuntu package and checks both the archive and the plugin by SHA-256. It adds that single plugin to the private app. Other distributions should supply their own GStreamer ICE provider.
+
+## Checking availability
+
+[OpenAI’s availability guide](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) explains plan and regional limits. If you use a VPN, its location may affect availability. The launcher checks again when an unavailable window regains focus or reports a network change. If Codex still shows an old result, quit the preview fully and reopen it. A check never starts a call. After access returns, choose voice or text to begin.
 
 ## A first call
 
