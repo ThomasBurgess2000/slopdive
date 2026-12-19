@@ -36,7 +36,7 @@ On Ubuntu 24.04 amd64, if the GStreamer ICE plugin is missing, prepare downloads
 
 ## Checking availability
 
-[OpenAI’s availability guide](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) explains plan and regional limits. If you use a VPN, its location may affect availability. The launcher checks again when an unavailable window regains focus or reports a network change. If Codex still shows an old result, quit the preview fully and reopen it. A check never starts a call. After access returns, choose voice or text to begin.
+[OpenAI’s availability guide](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) explains plan and regional limits. If you use a VPN, its location may affect availability. The voice and keyboard icons turn red when unavailable. After a network change, use **Check again** to refresh account availability. The launcher also listens for network changes and window focus. A check never starts a call. After access returns, choose voice or text to begin.
 
 ## A first call
 

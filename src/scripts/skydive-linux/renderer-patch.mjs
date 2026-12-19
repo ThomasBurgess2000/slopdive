@@ -264,12 +264,42 @@ async function inspectAvailability(services, launcher) {
   }
 }
 
+// Serialized with the pinned footer. Use its existing React provider, the
+// same refresh operation as Dot, and Codex's normal values_updated publisher.
+// No account, settings payload or client object leaves this component.
+export function useAvailabilityRefresh(useClient, useEffect, bind) {
+  const client=useClient();
+  useEffect(()=>bind(async()=>{
+    if (client?.loadingStatus!=="Ready" || typeof client.refreshValuesAsync!=="function") return false;
+    const result=await client.refreshValuesAsync({timeoutMs:2000});
+    return result?.success===true;
+  }),[client]);
+}
+
+// Scoped to one renderer's app-services module. An older unmount must
+// never unregister a newer footer or return a result for its successor.
+export function availabilityBridge() {
+  let current;
+  return {
+    bind(callback) {
+      current=callback;
+      return ()=>{if(current===callback)current=undefined;};
+    },
+    async refresh() {
+      const read=current;
+      if (!read) return false;
+      try {return await read()===true && read===current;}
+      catch {return false;}
+    },
+  };
+}
+
 export async function patchPreflightRenderer(archivePath, launcherOnly = false, desktop = false) {
   const { maximumDraftBytes } = await import("./connection/outgoing.mts");
   assert.ok(Number.isSafeInteger(maximumDraftBytes) && maximumDraftBytes > 0);
   const run = launcherOnly ? "ui.start().catch(()=>{})" : `(${inspectAvailability.toString()})(services,ui)`;
   return patchServiceConsumer(archivePath,
-    `(services=>{const target=services?.linuxCompanionAvailability;if(!target)return;const ui=(${createLauncher.toString()})(target,${launcherLayout.toString()},${draftFeedback.toString()},${maximumDraftBytes},${paintGeneratedStrip.toString()});return ${run}})(e)`, desktop);
+    `(services=>{const target=services?.linuxCompanionAvailability;if(!target)return;const ui=(${createLauncher.toString()})(target,${launcherLayout.toString()},${draftFeedback.toString()},${maximumDraftBytes},${paintGeneratedStrip.toString()}${desktop?",typeof skydiveAccess!==\"undefined\"?skydiveAccess.refresh:undefined":""});return ${run}})(e)`, desktop);
 }
 
 async function patchServiceConsumer(archivePath, invocation, desktop = false) {
@@ -299,7 +329,15 @@ async function patchServiceConsumer(archivePath, invocation, desktop = false) {
       if (filePath === targets.get("sidebar")) {
         if (desktop && content.includes(newerSeam)) {
           assert.equal(sha(content),"c6c79b80004603b7651b52321619bee35e58167bc7dedf1f54ffb115d1f15e32");
-          const source=content.toString("utf8");
+          const footer="function gj(e){let t,n,i,l=(0,r.c)(11),{hideUpdate:o,profile:c,usage:d}=e,";
+          const originalSource=content.toString("utf8");
+          for (const site of [footer,'rl=n("hZax")','e_=n("GaA7")'])
+            assert.equal(originalSource.split(site).length,2,"Unexpected availability provider binding");
+          // Keep the hook in module scope. Local names inside gj shadow
+          // the imports for React (c) and the app services (e_).
+          const source=originalSource.replace(footer,()=>
+            'function useSkydiveAccess(){('+useAvailabilityRefresh.toString()+')(rl.A,c.useEffect,e_.bindSkydiveAccess)}'+
+            footer.replace("gj(e){","gj(e){useSkydiveAccess();"));
           assert.equal(source.split(newerSeam).length,2);
           return {changed:true,content:Buffer.from(source.replace(newerSeam,
             'leading:c,trailing:(0,a.jsxs)(a.Fragment,{children:[d,p,(0,a.jsx)("span",{"data-skydive-anchor":"",style:{flexShrink:0}})]})'))};
@@ -319,7 +357,7 @@ async function patchServiceConsumer(archivePath, invocation, desktop = false) {
         const extra = Buffer.from("\n;(" + microphone.processor.toString() + ")();\n");
         return { changed: true, content: Buffer.concat([content, extra]) };
       }
-      const source = content.toString("utf8");
+      let source = content.toString("utf8");
       const setter=desktop && source.includes(newerService)?newerService:original;
       if (setter===newerService) {
         // Same setter, different chunk references and source map in 40051.
@@ -328,6 +366,11 @@ async function patchServiceConsumer(archivePath, invocation, desktop = false) {
           "webview/assets/348410.d72f20ed96.js":"f9672db867f053d87d01fd65a0a0b259badbb17c040c7a5bb317eedc2bd6c806",
         };
         assert.equal(sha(content),expected[filePath],"Unexpected native service setter member");
+        const service="GaA7(e,a,d){let f,c;d.r(a),d.d(a,{appHost:()=>f,appServices:()=>c},{setAppHost:";
+        assert.equal(source.split(service).length,2,"Unexpected app services module");
+        source=source.replace(service,()=>service
+          .replace("let f,c;", "let f,c;const skydiveAccess=("+availabilityBridge.toString()+")();")
+          .replace("{setAppHost:", "{bindSkydiveAccess:skydiveAccess.bind,setAppHost:"));
       }
       assert.equal(source.split(setter).length, 2);
       const replacement = setter.slice(0,-1)+`;queueMicrotask(()=> ${invocation})}`;

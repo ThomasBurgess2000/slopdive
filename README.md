@@ -38,9 +38,9 @@ Slopdive downloads a fixed Codex build directly from OpenAI and prepares a separ
 
 Check [OpenAI’s current availability guide](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) before installing. At the time of writing, Pro access excludes the European Economic Area, the UK and Switzerland. Business Premium seats can use Skydive in those regions. If you use a VPN, its location may affect availability.
 
-The voice and keyboard buttons stay beside the account menu even when Skydive is unavailable. Click either button to check again and see what Codex reports. If access returns, choose voice or text again to start. Checking never opens your microphone or shares your screen.
+The voice and keyboard buttons beside the account menu turn red when Skydive is unavailable. Click either one to see why. If Codex reports that your account doesn't currently have access, **Check again** asks Codex to refresh its settings and checks eligibility again. A failed refresh gets a separate message.
 
-Slopdive also rechecks while unavailable when you return to the window or Codex reports a network change. It uses Codex’s latest account decision. If the result seems out of date, quit Slopdive completely and reopen it.
+Slopdive also rechecks while unavailable when you return to the window or the app detects a network change. Automatic settings refreshes are limited to one every 30 seconds. When access returns, choose voice or text to begin. Checking never opens the microphone or shares your screen.
 
 ## Before installing
 

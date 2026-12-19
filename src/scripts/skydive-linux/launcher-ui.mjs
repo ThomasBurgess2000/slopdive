@@ -51,7 +51,7 @@ export function paintGeneratedStrip(canvas, strip) {
   ctx.putImageData(image, 0, 0);
 }
 
-export function createLauncher(target, layout, feedback, maximum, paintStrip) {
+export function createLauncher(target, layout, feedback, maximum, paintStrip, refreshAccess) {
   let host, ui, stopped = false, pending = false, setupOnly = false, generation = 0, timer;
   let voiceClick = 0, lastEscape = 0, folded = false;
   const quick = () => voiceClick > 0 && performance.now()-voiceClick < 3850 &&
@@ -150,6 +150,11 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       "border:0;box-sizing:border-box;padding:0;border-radius:50%;width:32px;height:32px;-webkit-app-region:no-drag}",
       ".type-key{position:fixed;z-index:2;opacity:.72}",
       ".type-key:hover,.type-key[aria-expanded=true],.write button:hover{opacity:1;background:color-mix(in srgb,currentColor 9%,transparent)}",
+      ":host([data-unavailable]) .type-key,:host([data-unavailable]) ::slotted(button[slot=voice-launch]){",
+      "color:light-dark(#ae3939,#ffaaaa)!important;opacity:1;cursor:help!important;",
+      "background:color-mix(in srgb,currentColor 9%,transparent)!important}",
+      ":host([data-unavailable]) .type-key:hover,:host([data-unavailable]) ::slotted(button[slot=voice-launch]:hover){",
+      "background:color-mix(in srgb,currentColor 17%,transparent)!important}",
       ".write{position:fixed;bottom:64px;left:14px;box-sizing:border-box;width:min(428px,calc(100vw - 28px));",
       "padding:12px 14px 13px;border-radius:22px;background:var(--skydive-panel);color:var(--skydive-ink);",
       "box-shadow:0 12px 34px #0002,0 2px 6px #0001;border:1px solid color-mix(in srgb,currentColor 15%,transparent);",
@@ -454,6 +459,13 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     return valid;
   }
   function placeButtons(withKeyboard, listening=false) {
+    // The inactive footer only updates its layout, not the session view.
+    // Follow the same app theme in either state, including live changes.
+    if (withKeyboard && document.body) {
+      const theme=document.documentElement.dataset.theme || document.body.dataset.theme;
+      const scheme=["dark","light"].includes(theme)?theme:getComputedStyle(document.body).colorScheme;
+      if (scheme!==host.style.colorScheme) host.style.colorScheme=scheme;
+    }
     const anchor = document.querySelector("[data-skydive-anchor]");
     const width=withKeyboard?"64px":"32px";
     if (anchor && anchor.style.width !== width) anchor.style.width = width;
@@ -484,6 +496,7 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       if (host) remove();
       build();
       host.setAttribute("data-voice","");
+      host.setAttribute("data-unavailable","");
       ui.open.hidden=true;
       const root=ui.status.getRootNode();
       const box=element(root,"div");
@@ -514,12 +527,15 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       delete ui.launch.dataset.skydiveLauncher;
       ui.mark.setAttribute("d",ui.glyphs.closed);
       ui.mark.setAttribute("fill","currentColor");
-      ui.mark.setAttribute("fill-opacity",".44");
+      ui.mark.setAttribute("fill-opacity","1");
     }
     const n=ui.notice;
+    n.reason=reason;
     n.body.textContent=messages[reason] || messages.checking;
-    n.retry.disabled=false;
-    n.retry.textContent="Check again";
+    if (!n.busy) {
+      n.retry.disabled=false;
+      n.retry.textContent="Check again";
+    }
     placeButtons(true);
   }
   function toggleNotice(show) {
@@ -530,16 +546,42 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     if (show) n.box.querySelector(".x").focus({preventScroll:true});
     else (n.opener || ui.text.key).focus({preventScroll:true});
   }
-  async function retryNotice() {
+  let lastAutomatic=-Infinity;
+  async function retryNotice(manual=true) {
     const n=ui?.notice;
     if (!n || stopped) return;
-    if (n.box.hidden) n.opener=document.activeElement===ui.launch ? ui.launch : ui.text.key;
-    toggleNotice(true);
-    if (n.retry.disabled) return;
+    if (manual) {
+      if (n.box.hidden) n.opener=document.activeElement===ui.launch ? ui.launch : ui.text.key;
+      toggleNotice(true);
+    }
+    if (n.busy) return;
+    n.busy=true;
     n.retry.disabled=true;
     n.retry.textContent="Checking…";
     n.body.textContent="Checking Skydive availability…";
-    await update();
+    let result,timeout;
+    try {
+      // Refresh only after a signed-in, policy-approved negative decision.
+      // A successful settings refresh never grants access by itself.
+      if (n.reason==="account" && refreshAccess &&
+          (manual || performance.now()-lastAutomatic>=30000)) {
+        if (!manual) lastAutomatic=performance.now();
+        const refreshed=await Promise.race([
+          Promise.resolve().then(refreshAccess).catch(()=>false),
+          new Promise(resolve=>{timeout=setTimeout(()=>resolve(false),3500);}),
+        ]);
+        result=refreshed===true?"refreshed":"refresh-failed";
+      }
+      if (stopped || ui?.notice!==n) return;
+      await update(result);
+      if (ui?.notice===n && n.reason==="account" && result==="refresh-failed")
+        n.body.textContent="Couldn’t refresh access. Codex still shows Skydive as unavailable. Check your connection and try again.";
+    } finally {
+      clearTimeout(timeout);
+      n.busy=false;
+      n.retry.disabled=false;
+      n.retry.textContent="Check again";
+    }
   }
   function render(view, turn) {
     const announce=ui?.notice && !ui.notice.box.hidden;
@@ -555,11 +597,6 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       ready.className="availability-ready";
       ready.setAttribute("role","status");
       setTimeout(()=>ready.remove(),3500);
-    }
-    if (ui.nativeDesktop && document.body) {
-      const theme=document.documentElement.dataset.theme || document.body.dataset.theme;
-      const scheme=["dark","light"].includes(theme)?theme:getComputedStyle(document.body).colorScheme;
-      if (scheme!==host.style.colorScheme) host.style.colorScheme=scheme;
     }
     host.toggleAttribute("data-voice", desktop);
     ui.expanded = expanded;
@@ -696,9 +733,9 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
       view.session === "app-ready" ? "Connected" :
       view.session === "closed" ? "Voice unavailable. You can send a message instead." : "Connecting…";
   }
-  async function refresh() {
+  async function refresh(result) {
     const token = ++generation;
-    const state = await target.availability();
+    const state = await (result ? target.availability(result) : target.availability());
     if (stopped || token !== generation) return state;
     const turn = fieldTurn;
     const view = await target.view();
@@ -866,10 +903,10 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
     }
     if (!stopped && host) timer = setTimeout(follow, 250);
   }
-  async function update() {
+  async function update(result) {
     if (closing || stopped || launching) return;
     clearTimeout(timer);
-    const read = refresh();
+    const read = refresh(result);
     const token = generation;
     try { await read; }
     catch {
@@ -881,13 +918,17 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
   async function start() {
     await target.desktopAccess();
     let epoch = await target.watch(-1);
-    const focus = () => { if ((!host || ui?.notice) && !pending && !stopped) void update(); };
+    const focus = () => {
+      if (pending || stopped) return;
+      if (ui?.notice) void retryNotice(false);
+      else if (!host) void update();
+    };
     let networkTimer;
     const changed = () => {
       if (!ui?.notice || stopped) return;
       clearTimeout(networkTimer);
       networkTimer=setTimeout(()=>{
-        if (ui?.notice && !stopped) void update();
+        if (ui?.notice && !stopped) void retryNotice(false);
       },750);
     };
     const connection=window.navigator?.connection;
@@ -936,7 +977,7 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip) {
         if (stopped) break;
         epoch = await target.watch(epoch);
         ++generation;
-        remove();
+        if (!ui?.notice) remove();
       }
     } finally {
       window.removeEventListener("keydown", shortcut, true);

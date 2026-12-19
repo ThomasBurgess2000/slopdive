@@ -31,17 +31,20 @@ Run `./dev` in the Slopdive checkout. The actions below are also available as su
 
 ### When Skydive is unavailable
 
-The keyboard and voice buttons stay beside the account menu in the primary
-desktop window. If access is unavailable, either button or shortcut rechecks
-Codex's current decision and explains the result. **Check again** only checks
-availability. Once access returns, press the desired control again to begin.
+The keyboard and voice buttons beside the account menu turn red when access
+is unavailable. Either button or shortcut checks again and explains the
+result. Once access returns, press the desired control again to begin.
 
 The launcher listens for account, policy and evaluation updates. While
 unavailable, it also rechecks when the window regains focus or the renderer
-reports a network change. This reads the latest decision Codex has published.
-It cannot force a new server evaluation. If the result seems out of date,
-quit the canary fully and reopen it. The launcher never inspects IP addresses,
-identifies VPN services or treats a network change as permission.
+reports a network change. After a signed-in negative decision with unrestricted
+network policy, **Check again** asks the existing Codex settings provider to
+refresh before rereading the host decision. Automatic requests are limited
+to one per 30 seconds. The host still requires an eligible decision for the
+current account. A failed refresh is reported separately. Check the local
+`access-refresh` and `availability` events if the result seems out of date.
+The launcher never inspects IP addresses, identifies VPN services or treats
+a network change as permission.
 
 `status` shows build IDs. `doctor` verifies the candidate's package tree
 and local media dependencies. Preparation, doctor, promotion and rollback always

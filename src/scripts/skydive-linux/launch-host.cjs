@@ -262,7 +262,11 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
       if (context.diagnostic || context.observe) console.log("CONDUX_PREFLIGHT_PORTAL", JSON.stringify(status));
       return { blocker: status.blocker, consent: status.consent };
     }
-    availability() { return guard.availability(); }
+    availability(refresh) {
+      if (nativeDesktop && (refresh==="refreshed" || refresh==="refresh-failed"))
+        context.chooser?.trace("access-refresh",{result:refresh});
+      return guard.availability();
+    }
     watch(epoch) {
       // The launcher enters its notification wait *after* rendering a state.
       // The sandbox check is passive. It cannot issue a launch or UI command.

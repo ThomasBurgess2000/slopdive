@@ -3,12 +3,47 @@ import assert from "node:assert/strict";
 import {runInNewContext} from "node:vm";
 import {WindowPreflight} from "./launch-preflight.cjs";
 import {installGate} from "./browser-microphone.cjs";
+import {availabilityBridge,useAvailabilityRefresh} from "./renderer-patch.mjs";
 import {LinuxCompanion} from "./local-companion.mts";
 import {WindowDesktop} from "./window-desktop.mts";
 import {desktopApplicationPlan} from "./connection/session.mts";
 import {nativeChannel} from "./connection/admission.mts";
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+
+test("settings refresh uses only the mounted ready provider and drops late results",async()=>{
+  const bridge=availabilityBridge();
+  assert.equal(await bridge.refresh(),false);
+  const mount=client=>{
+    let release;
+    useAvailabilityRefresh(()=>client,effect=>{release=effect();},bridge.bind);
+    return release;
+  };
+  const late=Promise.withResolvers(),requests=[];
+  const old=mount({loadingStatus:"Ready",refreshValuesAsync:options=>{
+    requests.push(options);
+    return late.promise;
+  }});
+  const pending=bridge.refresh();
+  const client={loadingStatus:"Loading",refreshValuesAsync:async options=>{
+    requests.push(options);
+    return {success:true};
+  }};
+  const release=mount(client);
+  old();
+  late.resolve({success:true});
+  assert.equal(await pending,false);
+  assert.equal(await bridge.refresh(),false);
+  assert.deepEqual(requests,[{timeoutMs:2000}]);
+  client.loadingStatus="Ready";
+  assert.equal(await bridge.refresh(),true);
+  client.refreshValuesAsync=async()=>({success:false});
+  assert.equal(await bridge.refresh(),false);
+  client.refreshValuesAsync=async()=>{throw Error("internal detail");};
+  assert.equal(await bridge.refresh(),false);
+  release();
+  assert.equal(await bridge.refresh(),false);
+});
 
 test("one visible, trusted launcher click is consumed once before the chooser takes focus",async()=>{
   class Button {
