@@ -32,19 +32,15 @@ Run `./dev` in the Slopdive checkout. The actions below are also available as su
 ### When Skydive is unavailable
 
 The keyboard and voice buttons beside the account menu turn red when access
-is unavailable. Either button or shortcut checks again and explains the
-result. Once access returns, press the desired control again to begin.
+is unavailable. Either button or shortcut opens an explanation. Choose
+**Restart Skydive app** to quit and reopen this copy of Codex with its
+existing profile. The launcher keeps its lock and verifies the same release
+again before opening a fresh process. This checks availability during startup
+without starting a call or changing the active channel.
 
-The launcher listens for account, policy and evaluation updates. While
-unavailable, it also rechecks when the window regains focus or the renderer
-reports a network change. After a signed-in negative decision with unrestricted
-network policy, **Check again** asks the existing Codex settings provider to
-refresh before rereading the host decision. Automatic requests are limited
-to one per 30 seconds. The host still requires an eligible decision for the
-current account. A failed refresh is reported separately. Check the local
-`access-refresh` and `availability` events if the result seems out of date.
-The launcher never inspects IP addresses, identifies VPN services or treats
-a network change as permission.
+Codex can still publish account, policy and eligibility changes while the
+window is open. Network and focus changes never trigger a restart. There is
+no periodic settings refresh. A restart cannot grant access.
 
 `status` shows build IDs. `doctor` verifies the candidate's package tree
 and local media dependencies. Preparation, doctor, promotion and rollback always

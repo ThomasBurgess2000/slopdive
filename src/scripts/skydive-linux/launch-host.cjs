@@ -106,7 +106,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
     throw new Error("Invalid window owner");
   }
   windows.get(origin)?.();
-  let detach, last, inspected = false;
+  let detach, last, inspected = false, unavailable = false;
   const owns = () => !context.closed && !context.portal.lost.aborted && !origin.isDestroyed() &&
     windows.get(origin) === detach && currentConnection() === connection &&
     (!context.online || (!app.commandLine.hasSwitch("no-sandbox") && sandboxedRenderer(origin)));
@@ -262,10 +262,18 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
       if (context.diagnostic || context.observe) console.log("CONDUX_PREFLIGHT_PORTAL", JSON.stringify(status));
       return { blocker: status.blocker, consent: status.consent };
     }
-    availability(refresh) {
-      if (nativeDesktop && (refresh==="refreshed" || refresh==="refresh-failed"))
-        context.chooser?.trace("access-refresh",{result:refresh});
-      return guard.availability();
+    async availability() {
+      unavailable=false;
+      const result=await guard.availability();
+      unavailable=result.visible===false && !!result.notice;
+      return result;
+    }
+    async restartApp() {
+      if (!nativeDesktop || !interactive) return false;
+      const idle=()=>unavailable && foreground() && launcherPermitted() &&
+        context.companion.state.session==="closed" && !desktop.active && !guard.view();
+      if (!idle() || !await context.companion.readyForLaunch()) return false;
+      return require("./app-restart.cjs").requestRestart(app,origin,idle);
     }
     watch(epoch) {
       // The launcher enters its notification wait *after* rendering a state.

@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -19,9 +20,17 @@ def composer(work):
     helper = Path("/opt/google/chrome/chrome-sandbox")
     if helper.is_file() and helper.stat().st_uid == 0 and helper.stat().st_mode & 0o4000:
         env["CHROME_DEVEL_SANDBOX"] = str(helper)
-    return subprocess.run(["/usr/bin/xvfb-run", "-a", "-s", "-screen 0 1200x900x24 -nolisten tcp",
-                           "/usr/bin/dbus-run-session", "--", electron, HERE / "verify-composer.cjs"],
-                          env=env, timeout=45).returncode
+    node = shutil.which("node")
+    if not node:
+        raise SystemExit("The app restart test needs Node.js.")
+    env["SKYDIVE_TEST_DIR"] = str(work)
+    for command in ([electron, HERE / "verify-composer.cjs"],
+                    [node, HERE / "verify-app-restart.mjs", electron]):
+        result = subprocess.run(["/usr/bin/xvfb-run", "-a", "-s", "-screen 0 1200x900x24 -nolisten tcp",
+                                 "/usr/bin/dbus-run-session", "--", *command], env=env, timeout=45)
+        if result.returncode:
+            return result.returncode
+    return 0
 
 
 def main():

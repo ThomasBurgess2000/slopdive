@@ -11,7 +11,6 @@ assert(/^:\d+$/.test(process.env.DISPLAY) &&
 app.disableHardwareAcceleration();
 async function run(){
   const {createLauncher,launcherLayout,draftFeedback,paintGeneratedStrip}=await import("./launcher-ui.mjs");
-  const {useAvailabilityRefresh,availabilityBridge}=await import("./renderer-patch.mjs");
   const win=new BrowserWindow({width:870,height:530,show:false,
     webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true}});
   const page=win.webContents;
@@ -21,16 +20,8 @@ async function run(){
     'footer{position:fixed;left:0;bottom:5px;height:38px;width:255px;display:flex;align-items:center;justify-content:flex-end}</style>'+
     '<footer><span data-skydive-anchor></span></footer>'));
   win.show();
-  await evaluate('('+function fixture(make,layout,feedback,paint,hook,bridge) {
-    const state=window.fixture={sent:[],voice:0,stops:0,live:false,reads:0,notice:"account",refreshes:0};
-    const access=bridge();
-    hook(()=>({loadingStatus:"Ready",async refreshValuesAsync({timeoutMs}) {
-      if (timeoutMs!==2000) throw Error("Missing SDK timeout");
-      state.refreshes++;
-      if (state.failure) throw Error("Unavailable");
-      if (state.allowOnRefresh) state.notice=null;
-      return {success:true};
-    }}),effect=>effect(),access.bind);
+  await evaluate('('+function fixture(make,layout,feedback,paint) {
+    const state=window.fixture={sent:[],voice:0,stops:0,live:false,reads:0,notice:"account",restarts:0};
     // Capture only the test element for hit-testing the closed shadow.
     const real=Element.prototype.attachShadow;
     Element.prototype.attachShadow=function(...args){
@@ -41,8 +32,11 @@ async function run(){
     const target={desktopAccess:async()=>{},watch:async epoch=>epoch===-1?1:new Promise(resolve=>{
         state.changed=()=>resolve(epoch+1);
       }),
-      availability:async result=>{
-        state.result=result;
+      restartApp:async()=>{
+        state.restarts++;
+        return new Promise(resolve=>{state.finishRestart=resolve;});
+      },
+      availability:async()=>{
         state.reads++;
         return state.notice?{visible:false,status:"unavailable",notice:state.notice}:{visible:true};
       },cancel:()=>Promise.resolve(),
@@ -56,11 +50,22 @@ async function run(){
         state.live=true;
         return true;
       },stop:async()=>{state.stops++;state.live=false;}};
-    void make(target,layout,feedback,8192,paint,access.refresh).start();
-  }.toString()+')('+[createLauncher,launcherLayout,draftFeedback,paintGeneratedStrip,useAvailabilityRefresh,availabilityBridge].map(f=>f.toString()).join(",")+')');
+    void make(target,layout,feedback,8192,paint).start();
+  }.toString()+')('+[createLauncher,launcherLayout,draftFeedback,paintGeneratedStrip].map(f=>f.toString()).join(",")+')');
   await wait(300);
+  if (process.argv.includes("--verify-restart") || process.argv.includes("--verify-reopen")) {
+    assert(await evaluate('!!inside.querySelector(".notice")'));
+    fs.appendFileSync(join(process.env.HOME,"test-processes"),JSON.stringify({
+      pid:process.pid,run:process.env.CONDUX_SKYDIVE_RUN,profile:process.env.CODEX_ELECTRON_USER_DATA_PATH,
+      release:process.env.CONDUX_SKYDIVE_RELEASE})+"\n");
+    // Fixture equivalents of the host and renderer startup notifications.
+    console.log("CONDUX_SKYDIVE_HOST_ATTACHED");
+    console.log("CONDUX_SKYDIVE_RENDERER_READY");
+    if (process.argv.includes("--verify-reopen")) {win.destroy();return;}
+  }
   async function click(selector) {
-    const [x,y,hit]=await evaluate('(()=>{const b='+(selector==="voice"?'document':'inside')+'.querySelector('+JSON.stringify(selector==="voice"?'[slot="voice-launch"]':selector)+
+    const slot={voice:"voice-launch",restart:"restart-app"}[selector];
+    const [x,y,hit]=await evaluate('(()=>{const b='+(slot?'document':'inside')+'.querySelector('+JSON.stringify(slot?'[slot="'+slot+'"]':selector)+
       ');const r=b.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);'+
       'return [x,y,b.contains(b.getRootNode().elementFromPoint(x,y))]})()');
     assert(hit,selector+" should receive the click");
@@ -84,45 +89,46 @@ async function run(){
   await wait(550);
   assert.equal(await evaluate("fixture.reads"),reads,"no periodic availability checks");
   await click("voice");
-  assert.equal(await evaluate("fixture.reads"),reads+1);
-  assert(await evaluate('fixture.refreshes===1 && fixture.result==="refreshed"'));
+  assert.equal(await evaluate("fixture.reads"),reads);
   assert(await evaluate('!inside.querySelector(".notice").hidden && inside.querySelector(".explain").textContent.includes("account")'));
+  assert.equal(await evaluate('document.querySelector("[slot=restart-app]").textContent'),"Restart Skydive app");
+  assert(await evaluate('!inside.querySelector(".scope")'));
   await capture("unavailable");
   await evaluate('document.documentElement.dataset.theme="light";document.documentElement.style.colorScheme="light"');
   await wait(350);
   assert.deepEqual(await evaluate(colors),["rgb(174, 57, 57)","rgb(174, 57, 57)"]);
   await capture("unavailable-light");
-  await evaluate('document.documentElement.dataset.theme="dark";document.documentElement.style.colorScheme="dark";fixture.failure=true');
-  await click(".retry");
-  assert(await evaluate('fixture.result==="refresh-failed" && inside.querySelector(".explain").textContent.includes("refresh access")'));
+  await evaluate('document.documentElement.dataset.theme="dark";document.documentElement.style.colorScheme="dark"');
   await press("Escape");
   assert(await evaluate('inside.querySelector(".notice").hidden'));
-  await evaluate('fixture.failure=false;fixture.notice="policy";fixture.changed()');
-  await wait(120);
-  const blockedReads=await evaluate("fixture.refreshes");
   await click(".type-key");
-  assert(await evaluate('inside.querySelector(".explain").textContent.includes("policy")'));
-  await evaluate('fixture.notice="checking"');
+  await evaluate('document.querySelector("[slot=restart-app]").click(); window.dispatchEvent(new Event("online")); window.dispatchEvent(new Event("focus"))');
+  await wait(850);
+  assert.equal(await evaluate("fixture.restarts"),0);
+  assert.equal(await evaluate("fixture.reads"),reads,"focus and network changes cannot request a refresh");
+  await click("restart");
+  assert.equal(await evaluate("fixture.restarts"),1);
+  if (process.argv.includes("--verify-restart")) {
+    const {requestRestart}=require("./app-restart.cjs");
+    assert(await requestRestart(app,page,()=>page.isFocused()));
+    await wait(1000);
+    throw Error("App did not quit");
+  }
+  await click("restart");
+  assert.equal(await evaluate("fixture.restarts"),1);
+  await evaluate('fixture.finishRestart(false)');
+  await wait(100);
+  assert(await evaluate('inside.querySelector(".explain").textContent.includes("didn’t restart")'));
+  await press("Escape");
   await press("Space",["control","shift"]);
-  assert.equal(await evaluate("fixture.refreshes"),blockedReads,"no settings request on a policy block");
-  assert(await evaluate('inside.querySelector(".explain").textContent.includes("confirmed")'));
-  await evaluate('fixture.notice=null');
-  await click(".retry");
-  const ready='!inside.querySelector(".notice") && document.querySelector("[slot=voice-launch]").dataset.skydiveLauncher==="true"';
-  assert(await evaluate(ready));
+  assert.equal(await evaluate("fixture.restarts"),1);
+  await evaluate('fixture.notice=null;fixture.changed()');
+  await wait(150);
+  assert(await evaluate('!inside.querySelector(".notice") && document.querySelector("[slot=voice-launch]").dataset.skydiveLauncher==="true"'));
   assert(await evaluate('inside.querySelector(".availability-ready").textContent.includes("ready")'));
-  await evaluate('fixture.notice="account"; fixture.changed()');
-  await wait(120);
-  assert(await evaluate('inside.querySelector(".notice").hidden'));
-  await evaluate('fixture.allowOnRefresh=true;window.dispatchEvent(new Event("online"));window.dispatchEvent(new Event("online"))');
-  const before=await evaluate("fixture.reads");
-  await wait(1000);
-  assert.equal(await evaluate("fixture.reads"),before+1);
-  assert.equal(await evaluate("fixture.refreshes"),blockedReads+1,"online bursts share one refresh");
-  assert(await evaluate(ready));
   assert(await evaluate('!inside.host.hasAttribute("data-unavailable")'));
   assert(await evaluate("fixture.voice===0 && fixture.stops===0 && !fixture.sent.length && !fixture.live"));
-  console.log("PASS blocked voice, keyboard and shortcut retry, account change and online recovery without a call");
+  console.log("PASS app-only restart wording, trusted click, duplicate rejection and normal account publication");
   await click(".type-key");
   assert(await evaluate('inside.activeElement===inside.querySelector(".entry textarea")'));
   await page.insertText("Open my calculator");

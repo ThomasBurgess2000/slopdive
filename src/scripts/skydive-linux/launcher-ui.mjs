@@ -51,7 +51,7 @@ export function paintGeneratedStrip(canvas, strip) {
   ctx.putImageData(image, 0, 0);
 }
 
-export function createLauncher(target, layout, feedback, maximum, paintStrip, refreshAccess) {
+export function createLauncher(target, layout, feedback, maximum, paintStrip) {
   let host, ui, stopped = false, pending = false, setupOnly = false, generation = 0, timer;
   let voiceClick = 0, lastEscape = 0, folded = false;
   const quick = () => voiceClick > 0 && performance.now()-voiceClick < 3850 &&
@@ -172,9 +172,12 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
       "background:color-mix(in srgb,#e74943 12%,transparent);font-size:12px;padding:0 12px}",
       ".write.notice{width:min(360px,calc(100vw - 28px));padding:14px 16px;border-radius:16px}",
       ".notice .explain{font-size:13px;margin:6px 0 12px;line-height:1.55}",
-      ".notice .retry{width:auto;height:30px;border-radius:16px;padding:0 12px;font-size:13px;",
-      "background:color-mix(in srgb,currentColor 9%,transparent)}.notice .retry:hover{background:color-mix(in srgb,currentColor 15%,transparent)}",
-      ".notice .retry:disabled{opacity:.6;cursor:progress}",
+      "::slotted(button[slot=restart-app]){display:inline-flex!important;align-items:center!important;",
+      "width:auto!important;height:32px!important;padding:0 14px!important;cursor:pointer!important;",
+      "border-radius:16px!important;border:0!important;font:500 13px system-ui!important;",
+      "background:var(--skydive-ink)!important;color:var(--skydive-panel)!important;-webkit-app-region:no-drag!important}",
+      "::slotted(button[slot=restart-app]:hover){filter:brightness(.88)}",
+      "::slotted(button[slot=restart-app]:disabled){opacity:.6;cursor:progress!important}",
       ".availability-ready{position:fixed;bottom:64px;left:14px;padding:8px 14px;pointer-events:none;",
       "font-size:13px;border-radius:14px;background:var(--skydive-panel);box-shadow:0 3px 20px #0002}",
       ".write .reply{white-space:pre-wrap;overflow-wrap:anywhere;max-height:20vh;overflow:auto;margin:8px 0}",
@@ -188,7 +191,7 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
       node.addEventListener("click", event => {
         if (!event.isTrusted) return;
         if (ui?.notice) {
-          if (node === ui.launch) void retryNotice();
+          if (node === ui.launch) toggleNotice(ui.notice.box.hidden);
           return;
         }
         if (node.slot === "voice-launch" && ui?.nativeDesktop) {
@@ -322,7 +325,7 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
     ui.text={key,box,field,send,indicator,reply,note,end,live:false,busy:false};
     key.addEventListener("click",e=>{
       if (!e.isTrusted) return;
-      if (ui?.notice) return void retryNotice();
+      if (ui?.notice) return toggleNotice(ui.notice.box.hidden);
       toggleText(box.hidden);
     });
     x.addEventListener("click",e=>{if(e.isTrusted)toggleText(false);});
@@ -486,10 +489,10 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
   // or a microphone gesture. A successful retry needs a new, explicit click.
   const messages = {
     account: "Skydive isn’t available for this account right now. Check your plan, workspace and region. If you use a VPN, its location may affect availability.",
-    "sign-in": "Sign in to Codex with an account that has Skydive access, then check again.",
+    "sign-in": "Sign in to Codex with an account that has Skydive access.",
     policy: "Your current network policy doesn’t allow Skydive calls. Check with your workspace administrator.",
     desktop: "Skydive can’t reach desktop sharing. Check your Linux desktop portal and PipeWire.",
-    checking: "Codex hasn’t confirmed Skydive access yet. Check your connection and try again."
+    checking: "Codex hasn’t confirmed Skydive access yet. Check your connection and allow a moment for sign-in."
   };
   function showNotice(reason) {
     if (!ui?.notice) {
@@ -512,11 +515,17 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
       const body=element(box,"div");
       body.className="explain";
       body.setAttribute("role","status");
-      const retry=element(box,"button","Check again");
-      retry.className="retry";
-      ui.notice={box,body,retry};
+      const slot=element(box,"slot");
+      slot.name="restart-app";
+      const restart=element(host,"button","Restart Skydive app");
+      restart.type="button";
+      restart.slot=slot.name;
+      ui.notice={box,body,restart};
       close.addEventListener("click",()=>toggleNotice(false));
-      retry.addEventListener("click",e=>{if(e.isTrusted)void retryNotice();});
+      restart.addEventListener("click",event=>{
+        if (event.isTrusted && document.hasFocus() && navigator.userActivation.isActive &&
+            ui?.notice?.restart===restart && !box.hidden) void restartApp(ui.notice);
+      });
       for (const button of [ui.launch,ui.text.key]) {
         button.title=button===ui.launch?"Check Skydive voice availability":"Check Skydive text availability";
         button.setAttribute("aria-label",button.title);
@@ -530,58 +539,31 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
       ui.mark.setAttribute("fill-opacity","1");
     }
     const n=ui.notice;
-    n.reason=reason;
-    n.body.textContent=messages[reason] || messages.checking;
-    if (!n.busy) {
-      n.retry.disabled=false;
-      n.retry.textContent="Check again";
-    }
+    if (!n.busy) n.body.textContent=messages[reason] || messages.checking;
     placeButtons(true);
   }
   function toggleNotice(show) {
     if (!ui?.notice) return;
     const n=ui.notice;
+    if (show) n.opener=document.activeElement===ui.launch ? ui.launch : ui.text.key;
     n.box.hidden=!show;
     for (const button of [ui.launch,ui.text.key]) button.setAttribute("aria-expanded",String(show));
     if (show) n.box.querySelector(".x").focus({preventScroll:true});
     else (n.opener || ui.text.key).focus({preventScroll:true});
   }
-  let lastAutomatic=-Infinity;
-  async function retryNotice(manual=true) {
-    const n=ui?.notice;
-    if (!n || stopped) return;
-    if (manual) {
-      if (n.box.hidden) n.opener=document.activeElement===ui.launch ? ui.launch : ui.text.key;
-      toggleNotice(true);
-    }
-    if (n.busy) return;
+  async function restartApp(n) {
+    if (n.busy || stopped || closing || launching || pending) return;
     n.busy=true;
-    n.retry.disabled=true;
-    n.retry.textContent="Checking…";
-    n.body.textContent="Checking Skydive availability…";
-    let result,timeout;
+    n.restart.focus({preventScroll:true});
+    n.restart.textContent="Restarting Skydive app…";
     try {
-      // Refresh only after a signed-in, policy-approved negative decision.
-      // A successful settings refresh never grants access by itself.
-      if (n.reason==="account" && refreshAccess &&
-          (manual || performance.now()-lastAutomatic>=30000)) {
-        if (!manual) lastAutomatic=performance.now();
-        const refreshed=await Promise.race([
-          Promise.resolve().then(refreshAccess).catch(()=>false),
-          new Promise(resolve=>{timeout=setTimeout(()=>resolve(false),3500);}),
-        ]);
-        result=refreshed===true?"refreshed":"refresh-failed";
-      }
-      if (stopped || ui?.notice!==n) return;
-      await update(result);
-      if (ui?.notice===n && n.reason==="account" && result==="refresh-failed")
-        n.body.textContent="Couldn’t refresh access. Codex still shows Skydive as unavailable. Check your connection and try again.";
-    } finally {
-      clearTimeout(timeout);
-      n.busy=false;
-      n.retry.disabled=false;
-      n.retry.textContent="Check again";
-    }
+      const accepted=await target.restartApp();
+      if (accepted===true || ui?.notice!==n || stopped) return;
+    } catch { /* A closed renderer will no longer use this notice. */ }
+    if (ui?.notice!==n || stopped) return;
+    n.busy=false;
+    n.restart.textContent="Restart Skydive app";
+    n.body.textContent="The app didn’t restart. You can quit this copy of Codex and reopen it from the Skydive launcher.";
   }
   function render(view, turn) {
     const announce=ui?.notice && !ui.notice.box.hidden;
@@ -733,9 +715,9 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
       view.session === "app-ready" ? "Connected" :
       view.session === "closed" ? "Voice unavailable. You can send a message instead." : "Connecting…";
   }
-  async function refresh(result) {
+  async function refresh() {
     const token = ++generation;
-    const state = await (result ? target.availability(result) : target.availability());
+    const state = await target.availability();
     if (stopped || token !== generation) return state;
     const turn = fieldTurn;
     const view = await target.view();
@@ -903,10 +885,10 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
     }
     if (!stopped && host) timer = setTimeout(follow, 250);
   }
-  async function update(result) {
+  async function update() {
     if (closing || stopped || launching) return;
     clearTimeout(timer);
-    const read = refresh(result);
+    const read = refresh();
     const token = generation;
     try { await read; }
     catch {
@@ -918,26 +900,15 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
   async function start() {
     await target.desktopAccess();
     let epoch = await target.watch(-1);
-    const focus = () => {
-      if (pending || stopped) return;
-      if (ui?.notice) void retryNotice(false);
-      else if (!host) void update();
-    };
-    let networkTimer;
-    const changed = () => {
-      if (!ui?.notice || stopped) return;
-      clearTimeout(networkTimer);
-      networkTimer=setTimeout(()=>{
-        if (ui?.notice && !stopped) void retryNotice(false);
-      },750);
-    };
-    const connection=window.navigator?.connection;
+    // Codex publishes account and policy changes through watch(). Network
+    // changes and window focus never trigger a settings fetch or a restart.
+    const focus = () => { if (!host && !pending && !stopped) void update(); };
     const shortcut = event => {
       if (!event.isTrusted || event.repeat || !ui || !host?.hasAttribute("data-voice")) return;
       if (ui.notice) {
         if (event.ctrlKey && event.code==="Space" && !event.altKey && !event.metaKey) {
           event.preventDefault();
-          void retryNotice();
+          toggleNotice(ui.notice.box.hidden);
         } else if (event.key==="Escape" && !ui.notice.box.hidden) {
           event.preventDefault();
           toggleNotice(false);
@@ -968,8 +939,6 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
     };
     window.addEventListener("keydown", shortcut, true);
     window.addEventListener("focus", focus);
-    window.addEventListener("online", changed);
-    connection?.addEventListener("change",changed);
     window.addEventListener("blur", withdraw);
     try {
       while (!stopped && epoch !== null) {
@@ -982,9 +951,6 @@ export function createLauncher(target, layout, feedback, maximum, paintStrip, re
     } finally {
       window.removeEventListener("keydown", shortcut, true);
       window.removeEventListener("focus", focus);
-      window.removeEventListener("online", changed);
-      connection?.removeEventListener("change",changed);
-      clearTimeout(networkTimer);
       window.removeEventListener("blur", withdraw);
       stop();
     }

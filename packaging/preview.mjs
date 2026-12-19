@@ -80,7 +80,7 @@ async function main() {
     return;
   }
   assert(process.env.DISPLAY && process.env.XDG_SESSION_TYPE==='x11','Use a GNOME X11 session for this preview.');
-  await launch(runtime,profile,{id});
+  await launch(runtime,profile,{id,verifyRestart:()=>verify(candidate,id,{launch:true})});
 }
 async function smoke(){
   const test=process.argv[3];

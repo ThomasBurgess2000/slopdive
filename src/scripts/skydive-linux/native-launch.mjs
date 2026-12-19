@@ -48,7 +48,19 @@ export function launchPlan(runtime,home,nonce,session=process.env,{offline=false
   return {command:offline?"/usr/bin/unshare":app,args,env};
 }
 
-export async function launch(runtime,profile,{offline=false,preview=false,id=basename(dirname(runtime))}={}) {
+export async function launch(runtime,profile,options={}) {
+  let trial=false;
+  for (;;) {
+    const result=await launchOnce(runtime,profile,options);
+    trial=result.trial || trial;
+    if (!result.restart) return trial;
+    // Keep the existing operation lock, release and private profile. Only
+    // the supervisor can choose a path. Reverify before every fresh process.
+    await options.verifyRestart();
+  }
+}
+
+async function launchOnce(runtime,profile,{offline=false,preview=false,id=basename(dirname(runtime)),verifyRestart}) {
   const check=offline||preview;
   await mkdir(profile,{recursive:true,mode:0o700});
   const stat=lstatSync(profile);
@@ -58,10 +70,12 @@ export async function launch(runtime,profile,{offline=false,preview=false,id=bas
   const nonce=randomUUID();
   const {command,args,env}=launchPlan(runtime,profile,nonce,process.env,{offline,preview});
   env.CONDUX_SKYDIVE_RELEASE=id;
+  const supervised=!check && typeof verifyRestart==="function";
+  if (supervised) env.CONDUX_SKYDIVE_RESTART="1";
   env.CONDUX_SKYDIVE_CHANNEL=check?"check":basename(profile)==="canary-profile"?"canary":basename(profile)==="stable-profile"?"stable":"preview";
   const log=env.CONDUX_SKYDIVE_DEBUG==="1" ? diagnosticLog(profile,id,nonce.slice(0,8)) : null;
   const child=spawn(command,args,{stdio:["ignore","pipe","pipe"],env,cwd:profile});
-  let attached=false,rendered=false,errors=[];
+  let attached=false,rendered=false,errors=[],restart=false;
   let stop;
   const capture = (line) => {
     log?.receive(line);
@@ -75,12 +89,20 @@ export async function launch(runtime,profile,{offline=false,preview=false,id=bas
     if(/^(unshare:|Error: |TypeError: |SyntaxError: |ReferenceError: |.*FATAL:|.*Failed to move to new namespace)/.test(line))
       errors=errors.slice(-3).concat(line.slice(0,200));
   };
-  for(const input of [child.stdout,child.stderr])createInterface({input}).on("line",capture);
+  createInterface({input:child.stderr}).on("line",capture);
+  createInterface({input:child.stdout}).on("line",line=>{
+    if (supervised && attached && rendered && line==="CONDUX_SKYDIVE_RESTART "+nonce) {
+      restart=true;
+      return;
+    }
+    capture(line);
+  });
   const timeout=check?setTimeout(()=>child.kill("SIGTERM"),60000):null;
   const result=await new Promise((resolve,reject)=>{
     child.once("error",reject);
     child.once("close",(code,signal)=>resolve({code,signal}));
   }).finally(()=>{clearTimeout(timeout);clearTimeout(stop);});
+  if (restart && result.code===0) log?.write("app-restart");
   log?.write("app-exit",result);
   await log?.close();
   console.log("Host attached:",attached,"Sandboxed renderer handshake:",rendered);
@@ -88,7 +110,11 @@ export async function launch(runtime,profile,{offline=false,preview=false,id=bas
     if(check)console.error(errors.join("\n"));
     throw Error("Canary launch did not complete normally ("+(result.signal??result.code)+")");
   }
-  if(check)return false;
+  if(check)return {trial:false,restart:false};
+  return {trial:await readTrial(profile,nonce,id),restart};
+}
+
+async function readTrial(profile,nonce,id) {
   const receipt=join(profile,".skydive-trial-"+nonce);
   try {
     const evidence=await readFile(receipt,"utf8");

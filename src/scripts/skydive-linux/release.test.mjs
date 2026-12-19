@@ -9,7 +9,9 @@ import {mkdir,mkdtemp,readFile,rm,writeFile,symlink} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {transition,stores} from "./release.mjs";
 import {treeHash,verify} from "./native-build.mjs";
-import {launchPlan} from "./native-launch.mjs";
+import {launch,launchPlan} from "./native-launch.mjs";
+import {requestRestart} from "./app-restart.cjs";
+import {EventEmitter} from "node:events";
 import {patchPreflightRenderer} from "./renderer-patch.mjs";
 
 const a="a".repeat(64),b="b".repeat(64),c="c".repeat(64);
@@ -171,6 +173,45 @@ async function candidateFixture(t,{appScript}={}) {
   await writeFile(join(dir,"release.json"),meta);
   return {dir,runtime,app,marker,id};
 }
+
+test("restart requires a supervised idle foreground window, fresh input and a permitted quit",async t=>{
+  const saved=process.env;
+  process.env={...saved,CONDUX_SKYDIVE_RUN:"a".repeat(36),CONDUX_SKYDIVE_RESTART:"0"};
+  t.after(()=>{process.env=saved;});
+  let quits=0;
+  const app=new EventEmitter();
+  app.quit=()=>{quits++;app.emit("before-quit",{defaultPrevented:true});};
+  const origin={executeJavaScriptInIsolatedWorld:async()=>true};
+  assert.equal(await requestRestart(app,origin,()=>true),false);
+  process.env.CONDUX_SKYDIVE_RESTART="1";
+  assert.equal(await requestRestart(app,origin,()=>false),false);
+  let active=true;
+  origin.executeJavaScriptInIsolatedWorld=async()=>{active=false;return true;};
+  assert.equal(await requestRestart(app,origin,()=>active),false);
+  origin.executeJavaScriptInIsolatedWorld=async()=>false;
+  assert.equal(await requestRestart(app,origin,()=>true),false);
+  assert.equal(quits,0);
+  origin.executeJavaScriptInIsolatedWorld=async()=>true;
+  assert.equal(await requestRestart(app,origin,()=>true),false);
+  assert.equal(quits,1);
+  assert.deepEqual(app.eventNames(),[],"cancelled quit cannot relaunch later");
+});
+
+test("supervisor ignores stale requests, failures and unverified replacements",async t=>{
+  const saved=process.env;
+  const profile=await temporary(t);
+  process.env={...saved,DISPLAY:":999",XDG_RUNTIME_DIR:profile,DBUS_SESSION_BUS_ADDRESS:"unix:path="+profile+"/bus"};
+  t.after(()=>{process.env=saved;});
+  const run=async(script,verifyRestart)=>{
+    const {runtime,id}=await candidateFixture(t,{appScript:"#!/bin/sh\nset -eu\n"+
+      "echo CONDUX_SKYDIVE_HOST_ATTACHED\necho CONDUX_SKYDIVE_RENDERER_READY\n"+script});
+    return launch(runtime,profile,{id,verifyRestart});
+  };
+  const valid='echo "CONDUX_SKYDIVE_RESTART $CONDUX_SKYDIVE_RUN"\n';
+  assert.equal(await run('echo "CONDUX_SKYDIVE_RESTART stale"\n'+valid.trim()+' >&2\n',assert.fail),false);
+  await assert.rejects(run(valid+"exit 1\n",assert.fail),/did not complete normally/);
+  await assert.rejects(run(valid,()=>{throw Error("changed release");}),/changed release/);
+});
 
 test("normal launches reuse a full check, explicit doctor and missing records repeat it",async t=>{
   const {dir,id,marker}=await candidateFixture(t);

@@ -195,7 +195,8 @@ export async function run(args) {
         });
         console.log("Use Skydive, verify the result, press Stop, then quit this canary. No automatic promotion.");
       }
-      const tested=await launch(runtime,profile,{id});
+      const tested=await launch(runtime,profile,{id,
+        verifyRestart:()=>verify(store.dir(id),id,{launch:true,report:console.log})});
       if(action==="test"&&tested)await store.locked("record trial",async current=>{
         if(current.canary!==tested){
           console.log("Your session used a previous version. Test the selected release before promoting it.");
