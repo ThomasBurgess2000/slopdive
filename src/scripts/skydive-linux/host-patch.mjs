@@ -34,12 +34,16 @@ const construct = "this.nightlyCompanionController=null,this.skyController=null"
 const publish = "modelReviewComments:this.modelReviewComments,diamond:void 0,...!1,...!1,applicationState:";
 const dispose = "this.managedWorktrees.stopArchives(),this.chatSearch.dispose()";
 
-// Linux 26.1215.22330 split the owner from its RPC level, renamed the
+// Linux 26.1215.22330 and 26.1215.40051 split the owner from its RPC level, renamed the
 // identity subscription and introduced a separate upstream Spot service.
 // Pin both changed members. Never patch Spot, the login flow or its gates.
 const newerHost=".vite/build/early-bootstrap-134-6290eb278b386a54.js";
 const newerConstruct="this.nightlyCompanion=null,this.skyController=null";
-const newerServerHash="7b35a83a5cb2790d8567e93bc0255ce8c346fb0b86078830ebef3e4bd6cf5705";
+// The two signed-package revisions differ here only in the debug ID.
+const newerServerHashes=new Set([
+  "7b35a83a5cb2790d8567e93bc0255ce8c346fb0b86078830ebef3e4bd6cf5705",
+  "0f0440360bff62edbb9300e1ba690b25d5b472e5df3ea645e0d7431fcb8f48ed",
+]);
 function patch1215(text,bridge,enabled) {
   assert.equal(createHash("sha256").update(text).digest("hex"),
     "e2c6dbfabe26683a1d19672d9c559485052b55747805cffbd2006154186d6c41");
@@ -161,7 +165,7 @@ export async function patchStagedHost(archivePath, { preflight = false, launcher
     rewrite: ({ content, filePath }) => {
       if (desktop && filePath===newerHost)
         return {changed:true,content:Buffer.from(patch1215(content.toString("utf8"),bridge,enabled))};
-      if (desktop && filePath===server && createHash("sha256").update(content).digest("hex")===newerServerHash) {
+      if (desktop && filePath===server && newerServerHashes.has(createHash("sha256").update(content).digest("hex"))) {
         for (const part of ["return{accountId:n,userId:i,expiresAtMs:1e3*e.exp}",
           "getCachedAuthenticatedPrincipal(){let e=this.getCachedAuthToken();return void 0===e?void 0:uC(e)}",
           "account:e.getCachedAuthenticatedPrincipal()"])assert(content.includes(part));

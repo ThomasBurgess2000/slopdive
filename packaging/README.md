@@ -6,7 +6,7 @@ An unofficial, experimental desktop add-on for people who already have access to
 
 ## What happens
 
-The kit uses your own installed ChatGPT desktop package. It checks the exact package version and hashes, copies the app into a new private directory, then changes two archives inside that copy and adds Linux desktop helpers. It checks the upstream app again before making the copy available. It refuses to overwrite a previous preview and does not install a plugin, change the operating system package, import an existing login, set up a background service or change your VPN.
+Setup downloads **Codex 26.1215.40051 for Linux amd64** directly from OpenAI. You do not need a preinstalled copy of Codex or Node. Setup verifies the package size and SHA-256 against the release pin before extraction, checks the package identity and original files, patches two archives privately and verifies the result. It never registers the package with the OS, runs package installation scripts, imports a login or changes your VPN. A failed download stops setup. It will never substitute another build.
 
 **Run only code you trust.** The app and helper programs run as your desktop user. The separate profile protects against accidental sharing of local state. The app can still reach other files your user can access. Direct changes to your desktop files and any account-side changes can still affect you. Use an empty test desktop, a separate OS user or a VM for a first test. Keep other apps and sensitive content closed.
 
@@ -15,7 +15,7 @@ The app uses a private, version-specific desktop integration. Its existing Skydi
 ## Supported configuration for this preview
 
 * Ubuntu 24.04 amd64 on GNOME X11, a working session bus, GNOME Remote Desktop portal and PipeWire.
-* Desktop package `chatgpt` version **26.1215.22330** already installed under `/usr/lib/chatgpt`. This exact build only. The kit uses its bundled Node.js. Do not downgrade an existing app for this test.
+* Python 3.11 or newer, curl, dpkg-deb (from dpkg) and SHA-256 utilities. Setup downloads 538 MB once per new installation. The finished app uses about 1.6 GiB.
 * At least 3 GiB free in your home directory, plus space for a separate app profile. The desktop's Chromium sandbox must work normally. Do not disable sandboxing.
 
 Typical Ubuntu dependencies include `python3-gi python3-numpy python3-pil gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gir1.2-gst-plugins-bad-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-nice gstreamer1.0-pipewire xdg-desktop-portal-gnome fonts-dejavu-core libxkbcommon0 ffmpeg`. The smoke test also needs `xvfb xauth dbus-run-session unshare`. Install missing dependencies only through trusted system packages. This kit never runs a package installer.
@@ -27,11 +27,12 @@ Start with `./slopdive compat` to print a local environment summary without touc
 Compare the download's SHA-256 against a value received independently from the maintainer. A checksum distributed with a download detects corruption but cannot authenticate the publisher. Inspect the scripts before running them. Extract the tarball in a new folder and open a terminal there. Run the following individually as your ordinary user. No sudo.
 
 1. `./slopdive check` checks compatibility without installing or signing in.
-2. `./slopdive prepare` builds the private app. It does not launch the app. The download folder contains the launcher, so keep it.
-3. `./slopdive smoke` runs the preview once on an isolated display with a new temporary home and networking disabled. Stop here if it fails. A sandbox or desktop configuration can prevent this check.
-4. `./slopdive run` opens the preview. Use the normal sign-in flow in this window. If the account is ineligible or no button is shown, stop. No workaround is included.
+2. `./slopdive prepare` downloads and builds the private app. It does not launch it. Keep the extracted kit as your launcher.
+3. `./slopdive doctor` verifies the app, both archives and native media support.
+4. Optionally use `./slopdive smoke` for an offline startup check. This uses a temporary display and profile, disables networking and closes automatically. Investigate any failure before proceeding.
+5. **`./slopdive run` opens the normal networked app.** Sign in inside its separate, persistent profile. If the account is ineligible or no button is shown, stop.
 
-If only the GStreamer ICE plug-in is missing, the preview also accepts a local copy of Ubuntu's `gstreamer1.0-nice_0.1.21-2build3_amd64.deb`. Set `SKYDIVE_ICE_DEB` to its absolute path outside the extracted folder before check and prepare. Both the archive and the extracted plug-in are hash checked. The system package is preferred. No private development libraries are bundled.
+On Ubuntu 24.04 amd64, if the GStreamer ICE plugin is missing, prepare downloads the matching Ubuntu package and checks both the archive and the plugin by SHA-256. It adds that single plugin to the private app. Other distributions should supply their own GStreamer ICE provider.
 
 ## A first call
 
@@ -41,7 +42,7 @@ The keyboard button or Ctrl+Shift+Space opens a draft. **Sending the first messa
 
 `./slopdive doctor` rechecks the local preview. Report only the failure stage and app version. Detailed Skydive debug logging is disabled by default in this kit. If you explicitly use `SKYDIVE_PREVIEW_DEBUG=1 ./slopdive run`, the profile can contain full service errors. Keep them private. Ordinary app diagnostics can still exist.
 
-After quitting, `./slopdive remove` sends only this preview's application copy to desktop Trash. Its separate profile is retained in `~/.slopdive-preview/profile`. Sign out in the preview first if you do not plan to use it again. To dispose of the remaining preview data, use your file manager to trash that private preview directory after quitting. Do not remove your regular Codex files. If the desktop app updates, the preview refuses to start until a matching build is available.
+After quitting, `./slopdive remove` sends only this preview's application copy to desktop Trash. Its separate profile is retained in `~/.slopdive-preview/profile`. Sign out in the preview first if you do not plan to use it again. To dispose of the remaining preview data, use your file manager to trash that private preview directory after quitting. Do not remove your regular Codex files. System Codex updates do not change the preview. To update Slopdive, remove the old preview with its matching launcher before preparing a new kit.
 
 ## Porting and contributing
 

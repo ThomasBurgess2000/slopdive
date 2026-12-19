@@ -1,6 +1,6 @@
 # Skydive on the native Linux desktop
 
-This is the developer workflow for the installed Linux ChatGPT package.
+This is the developer workflow for the pinned Linux ChatGPT package.
 The Slopdive developer slots, public preview, official app and optional VM are independent.
 The developer build includes only the Skydive host and UI integration.
 
@@ -8,8 +8,8 @@ The developer build includes only the Skydive host and UI integration.
 
 Run `./dev` in the Slopdive checkout. The actions below are also available as subcommands.
 
-1. **Prepare** builds a private candidate from the currently installed package.
-   Repeat after a package update. Preparation never starts the app.
+1. **Prepare** builds a private candidate from the same verified download as the preview.
+   Repeat after a Slopdive source update. Preparation never starts the app.
 2. **Test** opens the candidate using a persistent separate profile. On first
    use, sign in normally. One click beside the account menu requests a call.
    The launcher shows progress in place. Click again to cancel. GNOME may
@@ -71,7 +71,7 @@ voice trial for promotion.
 ## Independent Skydive updates
 
 Use the same prepare command for each update. The release manifest pins the
-installed Linux package and its shell patches. After the first split build,
+downloaded Linux package and its shell patches. After the first split build,
 unchanged shell inputs allow a much smaller helper-only build. Its manifest
 references the original complete shell directly. Keep both directories.
 No active build is overwritten. A changed package or shell patch requires a

@@ -1,10 +1,10 @@
 # How Slopdive works
 
-The port implements the client behavior observed in the Mac version using Linux APIs. The service runs remotely. The source tree includes the Linux integration and test harnesses. Building the desktop copy requires the user's existing application and service access.
+The port implements the client behavior observed in the Mac version using Linux APIs. The service runs remotely. The source tree includes the Linux integration and test harnesses. Preparation downloads a pinned package. A live call needs an eligible account.
 
 ## Follow a call
 
-1. [Host patch](../src/scripts/skydive-linux/host-patch.mjs) and [renderer patch](../src/scripts/skydive-linux/renderer-patch.mjs) add a service bridge and launcher to two copies of the installed archives. Each supported version must match its expected bootstrap and account bindings.
+1. [Host patch](../src/scripts/skydive-linux/host-patch.mjs) and [renderer patch](../src/scripts/skydive-linux/renderer-patch.mjs) add a service bridge and launcher to two archives in the private extraction. Each supported version must match its expected bootstrap and account bindings.
 2. [Launch host](../src/scripts/skydive-linux/launch-host.cjs) and [preflight](../src/scripts/skydive-linux/launch-preflight.cjs) bind the request to the active window, authenticated principal, current evaluation, network policy and explicit launch intent. [Usage monitoring](../src/scripts/skydive-linux/NATIVE-USAGE.md) is scoped to the same account.
 3. [Portal adapter](../src/scripts/skydive-linux/portal-adapter.cjs) discovers Linux desktop capabilities. [Native portal](../src/scripts/skydive-linux/native-portal.py) requests display and input grants. Discovery never grants access. A saved choice can be restored only through the normal portal.
 4. [Admission](../src/scripts/skydive-linux/connection/admission.mts) uses the desktop client's authenticated request mechanism. [Peer ownership](../src/scripts/skydive-linux/connection/owner.mts) binds one WebRTC peer to the authorized session. A transport connection by itself is insufficient. The application must accept the session.
@@ -20,7 +20,7 @@ The historical directory name `src/scripts/skydive-linux` is part of the optiona
 | --- | --- |
 | User interface | [Launcher](../src/scripts/skydive-linux/launcher-ui.mjs), [usage popup](../src/scripts/skydive-linux/usage-notice.py) |
 | Developer build and retirement | [Release manager](../src/scripts/skydive-linux/release.mjs), [assembly](../src/scripts/skydive-linux/native-build.mjs), [integrity](../src/scripts/skydive-linux/integrity.mjs) |
-| Portable distribution | [Kit builder](../packaging/assemble.mjs), [installer](../packaging/preview.mjs), [archive generator](../scripts/package.py) |
+| Portable distribution | [Kit builder](../packaging/assemble.mjs), [bootstrap](../packaging/bootstrap.py), [installer](../packaging/preview.mjs), [archive generator](../scripts/package.py) |
 | Optional guest lab | [Guest](../src/scripts/skydive-linux/GUEST.md), [guest access](../src/scripts/skydive-linux/GUEST-ACCESS.md) |
 | Reference research | [Protocol notes](../src/scripts/skydive-linux/connection/README.md), [native media](../src/scripts/skydive-linux/NATIVE-VIDEO.md), [ABI](../src/scripts/skydive-linux/NATIVE-ABI.md) |
 

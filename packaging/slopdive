@@ -8,7 +8,7 @@ case "${1:-help}" in
    printf '%s\n' 'Slopdive · An unofficial port of Skydive to Codex for Linux' \
      '  ./slopdive compat     Show the local Linux environment without signing in' \
      '  ./slopdive check      Inspect compatibility only' \
-     '  ./slopdive prepare    Build a private copy of your installed Codex' \
+     '  ./slopdive prepare    Download the pinned Codex and prepare your private app' \
      '  ./slopdive smoke      Test startup offline on a disposable display' \
      '  ./slopdive run        Open the separate app and sign in normally' \
      '  ./slopdive doctor     Verify your private build' \
@@ -22,9 +22,4 @@ here=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd)
 if [ "$1" = compat ]; then
   exec python3 -IB "$here/tools/compatibility.py"
 fi
-node=/usr/lib/chatgpt/resources/node
-if [ ! -x "$node" ]; then echo 'Missing the supported ChatGPT desktop package. Read README.md.' >&2; exit 1; fi
-if [ "$1" != remove ]; then
-  printf '%s  %s\n' '564f3d4289b0ce68b048c6ec3555e7b37154ff4419409c7f1319ab211609d9cd' "$node" | /usr/bin/sha256sum -c --status - || { echo 'Unrecognized ChatGPT version. No changes made.' >&2; exit 1; }
-fi
-exec "$node" "$here/tools/preview.mjs" "$1"
+exec /usr/bin/python3 -IB "$here/tools/bootstrap.py" "$1"

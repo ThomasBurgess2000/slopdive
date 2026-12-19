@@ -2,15 +2,14 @@
 // No executable code is loaded from the source checkout at call time.
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
-import {snapshot,treeHash} from "./integrity.mjs";
+import {treeHash} from "./integrity.mjs";
 export {doctorMedia,verify,treeHash,checkRetirementTree} from "./integrity.mjs";
-import {copyFile, cp, mkdir, readFile, lstat, writeFile, rm, statfs} from "node:fs/promises";
+import {copyFile, mkdir, readFile, lstat, writeFile, rm, statfs} from "node:fs/promises";
 import {stripTypeScriptTypes} from "node:module";
-import {join,dirname} from "node:path";
+import {join} from "node:path";
 import workers from "./worker-paths.cjs";
 import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
-import {assertLinuxPackageBase, readLinuxPackageIdentity, resolveLinuxPackageRoot} from "../linux-native-runtime.mjs";
 import {patchStagedHost, boundedDigest} from "./host-patch.mjs";
 import {patchPreflightRenderer} from "./renderer-patch.mjs";
 import {stageConnection} from "./connection/stage.mjs";
@@ -18,26 +17,18 @@ import {stageConnection} from "./connection/stage.mjs";
 const src = fileURLToPath(new URL("./",import.meta.url));
 export const repo = fileURLToPath(new URL("../../../",import.meta.url));
 const digest = data => createHash("sha256").update(data).digest("hex");
-const ice = "gstreamer1.0-nice_0.1.21-2build3_amd64.deb";
-const iceSHA = "bb0db77e4e70372d3b0a9e1dd8c2bb7095ac765e5b3af3569fd7f73ec4f31065";
+const pinFile=join(repo,"scripts/upstream.json");
+const fetcher=join(repo,"scripts/upstream.py");
+function download(action,stage) {
+  execFileSync("/usr/bin/python3",["-IB",fetcher,action,stage],{stdio:"inherit"});
+}
 const git = (...args) => execFileSync("git",args,{cwd:repo,encoding:"utf8"}).trim();
 
-async function icePlugin(root,stage) {
-  const system = "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstnice.so";
-  if (await lstat(system).catch(()=>null)) return;
-  const deb=join(root,ice);
-  if (!(await lstat(deb).catch(()=>null))) {
-    const temp=join(stage,"ice.deb");
-    execFileSync("curl",["--fail","--silent","--show-error","--max-time","45","-o",temp,
-      "https://archive.ubuntu.com/ubuntu/pool/universe/libn/libnice/"+ice]);
-    assert.equal(await boundedDigest(temp),iceSHA,"Unverified Ubuntu media package");
-    await copyFile(temp,deb);
-    await rm(temp);
-  }
-  assert.equal(await boundedDigest(deb),iceSHA,"Unexpected ICE package");
-  const folder=join(stage,"ice");
-  execFileSync("dpkg-deb",["-x",deb,folder]);
-  return join(folder,system);
+async function icePlugin(stage) {
+  const system="/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstnice.so";
+  if(await lstat(system).catch(()=>null))return;
+  download("ice",stage);
+  return join(stage,"libgstnice.so");
 }
 
 // Hash-pinned copies from the signed Debian guest media set. Restrict
@@ -78,8 +69,8 @@ export async function stageNative(target,plugin) {
     await copyFile(join(src,name+".py"),join(target,name+".py"));
 }
 
-export async function shellKey(packageRoot,identity) {
-  const hash=createHash("sha256").update(snapshot(packageRoot,JSON.stringify(identity)).key);
+export async function shellKey() {
+  const hash=createHash("sha256").update(await readFile(pinFile));
   for(const part of ["../asar-patch.mjs","host-patch.mjs","renderer-patch.mjs","browser-microphone.cjs","launcher-ui.mjs",
     "worker-paths.cjs","skydive-entry.cjs"])hash.update(await readFile(join(src,part)));
   return hash.digest("hex");
@@ -88,20 +79,19 @@ export async function shellKey(packageRoot,identity) {
 export async function build(root,stage,previous) {
   const sourceCommit=git("rev-parse","HEAD");
   assert.equal(git("rev-parse","main"),sourceCommit,"Build from integrated main");
-  const paths = ["src/scripts/skydive-linux","src/scripts/asar-patch.mjs","src/scripts/linux-native-runtime.mjs",
+  const paths = ["src/scripts/skydive-linux","src/scripts/asar-patch.mjs","scripts/upstream.json","scripts/upstream.py",
     "src/scripts/condex-upgrade.mjs","src/scripts/prepare-canary.mjs","src/scripts/runtime-operation-lock.mjs"];
   assert.equal(git("status","--porcelain","--",...paths),"","Commit canary source before preparation");
-  const packageRoot=resolveLinuxPackageRoot(), identity=readLinuxPackageIdentity();
-  await assertLinuxPackageBase({packageRoot,packageIdentity:identity});
-  const key=await shellKey(packageRoot,identity);
+  const {package:identity,sha256:packageSHA256}=JSON.parse(await readFile(pinFile,"utf8"));
+  const key=await shellKey();
   const prior=previous ? workers.record(root,previous) : null;
-  const shell=prior?.shellKey===key ? prior.shell??previous : undefined;
+  const shell=prior?.shellKey===key && prior.packageSHA256===packageSHA256 ? prior.shell??previous : undefined;
   const room=await statfs(stage);
   const runtime=join(stage,"runtime"), resources=join(runtime,"resources");
   let original,hostPaths,viewPaths;
   if(shell){
     const base=workers.record(root,shell);
-    assert(!base.shell && base.shellKey===key);
+    assert(!base.shell && base.shellKey===key && base.packageSHA256===packageSHA256);
     console.log("Reusing verified Codex shell",shell.slice(0,16),"for",identity.version);
     original=base.baseHash;
     hostPaths=base.host;
@@ -109,10 +99,8 @@ export async function build(root,stage,previous) {
     await mkdir(resources,{recursive:true});
   }else{
     if (room.bavail*room.bsize < 3*1024**3) throw Error("Choose a SKYDIVE_DEV_ROOT with at least 3 GiB free");
-    console.log("Staging Linux package",identity.version,"from",packageRoot);
-    original=await treeHash(packageRoot);
-    await cp(packageRoot,runtime,{recursive:true,preserveTimestamps:true});
-    assert.equal(await treeHash(runtime),original,"Source changed during copy");
+    download("desktop",stage);
+    original=await treeHash(runtime);
     await copyFile(join(src,"skydive-entry.cjs"),join(resources,"skydive-entry.cjs"));
     const host=await patchStagedHost(join(resources,"app.asar"),{preflight:true,launcher:true,desktop:true});
     const view=await patchPreflightRenderer(join(resources,"webview.asar"),true,true);
@@ -121,18 +109,18 @@ export async function build(root,stage,previous) {
     assert.equal(hostPaths.length,1);
     assert.equal(viewPaths.length,3);
   }
-  const plugin=await icePlugin(root,stage);
+  const plugin=await icePlugin(stage);
   await stageNative(join(resources,"skydive-linux"),plugin);
-  if (plugin) await rm(join(stage,"ice"),{recursive:true});
+  if (plugin) await rm(plugin);
   const dir=join(resources,"skydive-linux");
   await stagePrivateIce(root,dir);
-  assert.deepEqual(readLinuxPackageIdentity(),identity,"Package changed during prepare");
-  assert.equal(await shellKey(packageRoot,identity),key,"Application or patch inputs changed during prepare");
+  assert.equal(git("status","--porcelain","--",...paths),"","Source changed during prepare");
+  assert.equal(await shellKey(),key,"Application or patch inputs changed during prepare");
   assert.equal(git("rev-parse","HEAD"),sourceCommit);
   const components=workers.files(dir);
   if(shell && prior.helpers===components.helpers && prior.sourceCommit===sourceCommit)
     return previous;
-  const manifest={schema:1,sourceCommit,package:identity,baseHash:original,host:hostPaths,
+  const manifest={schema:1,sourceCommit,package:identity,packageSHA256,baseHash:original,host:hostPaths,
     webview:viewPaths,shellKey:key,shell,...components,tree:await treeHash(runtime)};
   const json=JSON.stringify(manifest,null,2)+"\n";
   await writeFile(join(stage,"release.json"),json,{flag:"wx"});

@@ -29,13 +29,36 @@ pnpm run prepare:canary --skydive
 ./dev smoke
 ```
 
-The source builder reads the installed Linux app, checks the integration and builds a separate candidate. The staging and profile root defaults to `~/.local/share/slopdive/dev`. To isolate an experiment use a new empty private `SKYDIVE_DEV_ROOT`. The developer launcher never needs another project's slots. The optional Ubuntu ICE fallback may download one hash-pinned package when the system plug-in is missing. See [native upgrades](../src/scripts/skydive-linux/NATIVE-UPGRADE.md).
+Both builders use [the same download and verification code](../scripts/upstream.py) and [package pin](../scripts/upstream.json). Packaging the kit requires no desktop download. Preparing a new desktop requires curl, dpkg-deb and network access. A developer helper-only rebuild can reuse its verified matching shell.
+
+To advance the pin, verify the official signed stable amd64 package index and record the exact version, size and SHA-256. Confirm the original Node, app and both archive hashes from those same verified bytes. Update integration checks and pin tests together. Test a fresh install without a system Codex and a second install alongside another version. Do not fall back to latest or a locally installed app.
+
+The staging and profile root defaults to `~/.local/share/slopdive/dev`. To isolate an experiment use a new empty private `SKYDIVE_DEV_ROOT`. The developer launcher never needs another project's slots. The optional Ubuntu ICE fallback may download one hash-pinned package when the system plug-in is missing. See [native upgrades](../src/scripts/skydive-linux/NATIVE-UPGRADE.md).
 
 `./dev test` opens the selected development candidate and can take focus. A real user must verify a live call before deciding on promotion. Installation and activation are separate. Do not use developer run or promotion actions as part of tests.
 
 ## Installer builds
 
 Use `pnpm run pack:preview` from a clean Git commit, including on a topic branch. The builder creates a disposable source snapshot, stages only the Linux helpers and installer, writes a checksum list, and creates a versioned tarball and SHA-256 file under `dist/`. This does not run the desktop app. Never publish the assembled app directory.
+
+To set up a persistent preview from a clean source checkout, run the following from its root. The kit lives in a versioned user directory. If that directory exists, use the existing launcher or review it before proceeding.
+
+```sh
+set -e
+python3 -IB scripts/package.py
+kit="slopdive-$(node -p 'require("./package.json").version')-$(git rev-parse --short=12 HEAD)"
+(cd dist && sha256sum --check "$kit.tar.gz.sha256")
+dest="$HOME/.local/share/slopdive/$kit"
+mkdir -p "$(dirname "$dest")"
+mkdir -m 700 "$dest"
+tar -xzf "dist/$kit.tar.gz" --strip-components=1 -C "$dest"
+cd "$dest"
+./slopdive check
+./slopdive prepare
+./slopdive doctor
+```
+
+Use `./slopdive run` in that folder for the normal networked desktop. The optional `./slopdive smoke` is a separate offline test and exits automatically.
 
 Inspect the output with `tar -tzf` and verify the checksum from within `dist/`. Test extraction into a new directory and follow the [preview guide](../packaging/README.md). A source commit or archive hash does not establish account eligibility or a working session.
 

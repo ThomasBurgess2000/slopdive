@@ -321,7 +321,14 @@ async function patchServiceConsumer(archivePath, invocation, desktop = false) {
       }
       const source = content.toString("utf8");
       const setter=desktop && source.includes(newerService)?newerService:original;
-      if (setter===newerService) assert.equal(sha(content),"7396a247ff69fa6ecd6ac48a410d6d6a522842de315955daea2a1e1f607e62bd");
+      if (setter===newerService) {
+        // Same setter, different chunk references and source map in 40051.
+        const expected={
+          "webview/assets/348410.6fa0fbf1ef.js":"7396a247ff69fa6ecd6ac48a410d6d6a522842de315955daea2a1e1f607e62bd",
+          "webview/assets/348410.d72f20ed96.js":"f9672db867f053d87d01fd65a0a0b259badbb17c040c7a5bb317eedc2bd6c806",
+        };
+        assert.equal(sha(content),expected[filePath],"Unexpected native service setter member");
+      }
       assert.equal(source.split(setter).length, 2);
       const replacement = setter.slice(0,-1)+`;queueMicrotask(()=> ${invocation})}`;
       return { changed: true, content: Buffer.from(source.replace(setter, () => replacement)) };

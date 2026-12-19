@@ -1,19 +1,19 @@
 # Porting to another Linux system
 
-Start in the actual desktop session with `python3 -IB scripts/compatibility.py --json`. Review the output locally before sharing. The report covers distribution, architecture, desktop, session and package layout. It does not validate service access. An unknown result inside an agent sandbox may simply reflect the sandbox.
+Start in the actual desktop session with `python3 -IB scripts/compatibility.py --json`. Review the output locally before sharing. The report covers distribution, architecture, desktop, session, target build, storage and missing download tools. It does not validate service access. An unknown result inside an agent sandbox may simply reflect the sandbox.
 
 ## Work by capability
 
 | First blocker | Inspect | Evidence to add |
 | --- | --- | --- |
-| App installed differently | `src/scripts/linux-native-runtime.mjs`, `packaging/slopdive`, `packaging/preview.mjs` | Package identity, actual executable architecture, metadata and archive hashes, rejection of mismatches |
+| Package extraction fails | `scripts/upstream.py`, `scripts/upstream.json`, `packaging/bootstrap.py` | Package identity, actual executable architecture, metadata and archive hashes, rejection of mismatches |
 | New Codex release | `host-patch.mjs`, `renderer-patch.mjs`, `browser-microphone.cjs` | Unique sites for the same trusted operations, ambiguous-input rejection, archive syntax and sandbox handshake |
 | Missing ICE support | `native-check.py`, `native-build.mjs`, `connection/linux-rtc.py` | Verify GStreamer nicesrc, nicesink, webrtcbin, send and receive behavior with the distro's libraries |
 | Codec or capture issues | `connection/challenge.py`, `connection/linux-rtc.py`, `guest-desktop.py` | Timed frames, H.264 encoder and decoder, Opus, PipeWire, FFmpeg filters, installed fonts |
 | Chooser or permission failures | `portal-watch.py`, `native-portal.py`, `portal-adapter.cjs` | ScreenCast and RemoteDesktop interfaces, monitor and device masks, denial, cancellation, revocation and Stop |
 | Wayland and compositor differences | `native-launch.mjs`, `guest-desktop.py`, `usage.cjs`, `packaging/preview.mjs` | Actual compositor, XWayland availability, overlay placement, scale, keyboard layout and visible Stop target |
 
-The preview checks a particular dpkg-installed amd64 version under `/usr/lib/chatgpt`. Ubuntu 24.04 with GNOME X11 is the current reference. The Debian guest previously used Wayland for capture and XWayland for the floating controls. Wayland, KDE, alternative package formats and other architectures need their own end-to-end tests. A populated DISPLAY variable alone does not establish a working X11 session.
+The preview requires dpkg-deb to extract the pinned amd64 package. It does not consult the system Codex. Ubuntu 24.04 with GNOME X11 is the current reference. The Debian guest previously used Wayland for capture and XWayland for the floating controls. Wayland, KDE, alternative package formats and other architectures need their own end-to-end tests. A populated DISPLAY variable alone does not establish a working X11 session.
 
 For another distro, query its own package database for providers of missing components. Keep any downloaded binaries out of Git and scope library paths to the relevant child process. Never install the Ubuntu fallback on another distribution without establishing compatibility. A new provider must leave the existing reference path working.
 

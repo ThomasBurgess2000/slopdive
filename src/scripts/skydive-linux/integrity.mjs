@@ -1,7 +1,8 @@
 // Shared by the source checkout and the standalone installer.
 import {createHash,randomUUID} from "node:crypto";
 import {execFileSync} from "node:child_process";
-import {createReadStream,lstatSync,readdirSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {createReadStream,lstatSync,readdirSync,mkdtempSync,rmSync} from "node:fs";
 import {readFile,readdir,lstat,writeFile,rm,rename} from "node:fs/promises";
 import {join,dirname} from "node:path";
 import assert from "node:assert/strict";
@@ -45,8 +46,12 @@ export function doctorMedia(runtime) {
     require("./window-desktop.mjs"); require("./local-companion.mjs");
     if (typeof entry.publish !== "function" || typeof rtc.createDesktopOffer !== "function") process.exit(1);
   `],{cwd:dir,timeout:12000});
-  execFileSync("/usr/bin/python3",["-IB","native-check.py"],{cwd:dir,timeout:20000,
-    env:{LD_LIBRARY_PATH:join(dir,"connection/ice"),PATH:"/usr/bin:/bin",LANG:"C.UTF-8",GST_REGISTRY:"/dev/null",GST_REGISTRY_FORK:"no",OPENBLAS_NUM_THREADS:"1"}});
+  const home=mkdtempSync(join(tmpdir(),"slopdive-media-"));
+  try {
+    execFileSync("/usr/bin/python3",["-IB","native-check.py"],{cwd:dir,timeout:20000,
+      env:{HOME:home,LD_LIBRARY_PATH:join(dir,"connection/ice"),PATH:"/usr/bin:/bin",LANG:"C.UTF-8",
+        GST_REGISTRY:"/dev/null",GST_REGISTRY_FORK:"no",OPENBLAS_NUM_THREADS:"1"}});
+  } finally { rmSync(home,{recursive:true,force:true}); }
 }
 
 // A successful full verification seals the filesystem metadata as well as
@@ -113,7 +118,7 @@ export async function verify(dir,id,{media=true,launch=false,report=()=>{},reuse
     const root=dirname(dir);
     const base=workers.record(root,manifest.shell);
     assert(!base.shell && base.shellKey && base.shellKey===manifest.shellKey &&
-      base.baseHash===manifest.baseHash,"Skydive shell is incompatible");
+      base.packageSHA256===manifest.packageSHA256 && base.baseHash===manifest.baseHash,"Skydive shell is incompatible");
     await verify(join(root,manifest.shell),manifest.shell,{media,launch:launch||reuseBase,report});
   }
   const runtime=join(dir,"runtime");

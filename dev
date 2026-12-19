@@ -1,7 +1,4 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-if command -v node >/dev/null; then
-    exec node src/scripts/condex-upgrade.mjs "$@"
-fi
-exec /usr/lib/chatgpt/resources/node src/scripts/condex-upgrade.mjs "$@"
+exec node src/scripts/condex-upgrade.mjs "$@"

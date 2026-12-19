@@ -3,7 +3,7 @@
 ## First steps
 
 1. Read README.md, docs/PORTING.md and the relevant section of docs/ARCHITECTURE.md. Inspect the working tree and preserve the user's edits. Use a topic branch for changes.
-2. Start with `python3 -IB scripts/compatibility.py --json`. Check the actual distribution, architecture, desktop, session type and install layout. A sandbox may hide the host display or package. Say which environment you checked.
+2. Start with `python3 -IB scripts/compatibility.py --json`. Check the actual distribution, architecture, desktop, session type, free space and download tools. A sandbox may hide the host display. Say which environment you checked.
 3. Report the first incompatible capability with evidence. If the user requested a port, implement the relevant change and a focused regression test. Do not silently weaken a check to make an unsupported release appear compatible.
 
 ## Boundaries
@@ -18,7 +18,7 @@
 
 - The main code is under `src/scripts/skydive-linux/`. Preserve the layout. The optional guest builder uses those exact relative paths. Edit the original TypeScript, JS, Python or native test sources, then regenerate the kit. Do not edit generated package files to defeat the integrity check.
 - Keep support detection separate from package installation. Check whether a capability already works. Derive missing providers from the target distro's package metadata, and ask before package installation or system changes. Never mix distro libraries by default or disable the sandbox.
-- Limit host changes to a verified version and unique integration sites. Confirm both modified archives. Cover changed or ambiguous inputs with rejection tests. Keep permission, account, usage and disconnect behavior aligned across voice and text.
+- Keep one base for developer and preview builds. Use scripts/upstream.json and scripts/upstream.py. Never substitute a system Codex or an unpinned release. Limit host changes to a verified version and unique integration sites. Confirm both modified archives. Cover changed or ambiguous inputs with rejection tests. Keep permission, account, usage and disconnect behavior aligned across voice and text.
 - Preserve Linux-specific affordances, keyboard navigation, dark and light themes, clear mic state, and a working Stop control that stays clear of desktop panels.
 - Use `src/scripts/skydive-linux/test-workspace.py run COMMAND ...` for disposable work. The directory is available as `SKYDIVE_TEST_DIR`. Store only intentional outputs outside it.
 

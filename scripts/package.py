@@ -56,7 +56,7 @@ def package(output):
             if f.is_dir():
                 continue
             rel=f.relative_to(kit).as_posix()
-            check(f.is_file() and (rel in ('LICENSE','slopdive') or f.suffix in ('.py','.mjs','.cjs','.md')),
+            check(f.is_file() and (rel in ('LICENSE','slopdive','tools/upstream.json') or f.suffix in ('.py','.mjs','.cjs','.md')),
                   'Unexpected package member')
             check(f.stat().st_size<400000 and '\x00' not in f.read_text(),'Invalid text payload')
             rows.append(f'{sha(f)}  {rel}\n')

@@ -6,7 +6,7 @@ Control your desktop by voice or text. Ask Skydive to open Calculator, follow al
 
 We traced how the Mac client handles sessions, media timing, replies and desktop actions, then implemented that behavior with Linux screen sharing, audio and input APIs.
 
-Slopdive builds a separate desktop app from the copy of ChatGPT already installed on your machine. It adds a launcher inside Codex, connects the Linux desktop to the Skydive service, and uses a separate profile for sign-in and settings. You need an eligible account. This project is independent of OpenAI and does not include the official desktop app or its source code.
+Slopdive downloads a fixed Codex build directly from OpenAI and prepares a separate app. You can use it with or without an existing Codex installation. It adds a launcher inside Codex, connects the Linux desktop to the Skydive service, and uses a separate profile for sign-in and settings. You need an eligible account. This project is independent of OpenAI and does not include the official desktop app or its source code.
 
 **Experimental.** The preview targets a specific desktop build. Only share a desktop you are comfortable letting Skydive see and operate. Start with an empty test session. The preview runs with your user's permissions, so a separate profile alone cannot isolate changes to files.
 
@@ -14,27 +14,26 @@ Slopdive builds a separate desktop app from the copy of ChatGPT already installe
 
 | Check | Current status |
 | --- | --- |
-| Desktop package | `chatgpt` 26.1215.22330, amd64, under `/usr/lib/chatgpt`. The preview verifies the package, runtime, and archive hashes. |
+| Desktop package | Codex 26.1215.40051 for Linux amd64. Setup verifies the 538 MB download and the original app, Node and both archives. |
 | Reference desktop | Ubuntu 24.04 with GNOME on X11 and PipeWire |
 | Other Linux desktops | A Debian development VM used Wayland with XWayland for its controls. The downloadable preview still requires an X11 session. Other desktops and package layouts need testing. |
-| Installation | No root privileges for Slopdive. Allow at least 3 GiB free plus your separate profile. |
+| Installation | Use Python 3.11+, curl and dpkg-deb as your regular user. Allow at least 3 GiB free plus your separate profile. |
 
 From a source checkout, run `python3 -IB scripts/compatibility.py` for a local summary. It does not contact a service or request any desktop or microphone access.
 
 ## Try a preview
 
-Extract a trusted release into a new private directory. Review its [instructions and dependencies](packaging/README.md) and verify the archive checksum using a value obtained independently from the maintainer. From the extracted directory, run each step after the previous one succeeds.
+Starting from Git? Follow the [source setup commands](docs/DEVELOPMENT.md#installer-builds). For a prebuilt kit, extract a trusted release into a new private directory. Review its [instructions and dependencies](packaging/README.md) and verify the archive checksum using a value obtained independently from the maintainer. From the extracted directory, run each step after the previous one succeeds.
 
 ```sh
 ./slopdive compat
 ./slopdive check
 ./slopdive prepare
 ./slopdive doctor
-./slopdive smoke
 ./slopdive run
 ```
 
-Sign in normally inside the preview. If Skydive is unavailable for your account, stop there. The kit never needs your existing login files. Keep the extracted folder as your launcher.
+Only `prepare` fetches Codex. Later launches use the same private build even if your system Codex changes. The optional `smoke` test runs offline and closes automatically. **Use `./slopdive run` for normal network access and a persistent profile.** Sign in normally inside the preview. If Skydive is unavailable for your account, stop there. The kit never needs your existing login files. Keep the extracted folder as your launcher.
 
 | Control | Effect |
 | --- | --- |

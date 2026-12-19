@@ -1,0 +1,12 @@
+{
+  "package": {"name":"chatgpt","version":"26.1215.40051","architecture":"amd64"},
+  "repository": "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/",
+  "size": 538438054,
+  "sha256": "8b754c36beda7e79bc8deeee2a81e674c7d23062a350019966ba76fbac1a68f5",
+  "files": {
+    "ChatGPT": "0ad5250cb32d013ed4f1d02151c3966060e478abdd24014eee416faa254a68dd",
+    "resources/app.asar": "0efe834c7d3d5befc3982b9334c54fe81cd73576d02142e574f028a45f564b37",
+    "resources/webview.asar": "37e67606551fdd7cc35ec36567158dfd4fb684332c2797e765eeaa48234bfc2b",
+    "resources/node": "564f3d4289b0ce68b048c6ec3555e7b37154ff4419409c7f1319ab211609d9cd"
+  }
+}

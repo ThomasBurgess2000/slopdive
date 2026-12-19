@@ -22,13 +22,13 @@ assert probe['desktop']('x11',True)=='x11'
 `);
 });
 
-test('package layout, revision, architecture and desktop have independent results',()=>{
+test('tools, storage, architecture and desktop have independent results',()=>{
   python(`
 import runpy
 p=runpy.run_path('compatibility.py')
-report=dict(architecture='x86_64',package='dpkg',version=p['VERSION'],desktop='ubuntu:GNOME',session='x11')
+report=dict(architecture='x86_64',missingTools=[],freeMiB=3072,desktop='ubuntu:GNOME',session='x11')
 assert p['classify'](report)==[]
-for k,v in [('architecture','aarch64'),('package','rpm'),('version','other'),('desktop','KDE'),('session','wayland')]:
+for k,v in [('architecture','aarch64'),('missingTools',['curl']),('freeMiB',3071),('desktop','KDE'),('session','wayland')]:
  assert len(p['classify']({**report,k:v}))==1
 assert p['field']('untrusted/path')=='unknown'
 `);

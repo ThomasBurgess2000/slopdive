@@ -4,7 +4,7 @@ Slopdive is an independent Linux port based on work developed in Condux. The [MI
 
 ## Desktop integration
 
-The official OpenAI desktop client must be supplied separately by the user. Neither the source repository nor the generated preview should contain a complete upstream application archive, an extracted app module, the Mac helper executable, recordings or credentials.
+Setup fetches a pinned Linux desktop package directly from OpenAI on the user’s machine. The package and its bundled Node runtime retain their upstream terms. Neither the source repository nor the generated preview should contain a complete upstream application archive, an extracted app module, the Mac helper executable, recordings or credentials.
 
 The patchers include short string fragments and identifiers from the desktop app to locate and validate specific integration points. The compatibility tests contain protocol names, hashes, offsets, instruction constants and observations derived from local reference analysis. Application names and identifiers belong to their respective owners. No affiliation or endorsement by OpenAI is implied.
 
