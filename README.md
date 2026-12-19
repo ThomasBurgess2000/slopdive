@@ -2,6 +2,23 @@
 
 **An unofficial port of Skydive to Codex for Linux**
 
+## The easy way
+
+Copy this prompt into Codex on your Linux PC.
+
+```text
+Clone https://github.com/gerrywastaken/slopdive and install Slopdive for me.
+Read AGENTS.md and follow the setup steps in docs/DEVELOPMENT.md.
+Check my desktop, dependencies and free space first. Ask before installing
+system packages. Set up a separate, persistent app for normal online use.
+Leave my existing Codex app and profile untouched. Run the installer’s
+doctor check and tell me how to launch Slopdive.
+```
+
+You’ll sign in separately with an account that has Skydive access. Prefer to [install it yourself](#try-a-preview)?
+
+## What Slopdive does
+
 Control your desktop by voice or text. Ask Skydive to open Calculator, follow along as it works on the display you selected, and stop sharing from the floating bar.
 
 We traced how the Mac client handles sessions, media timing, replies and desktop actions, then implemented that behavior with Linux screen sharing, audio and input APIs.
@@ -50,7 +67,7 @@ Quit the preview before running `./slopdive remove`. Removal moves its applicati
 
 The repository contains the editable source, tests, package builder and compatibility notes. A source checkout and a packaged preview have different entry points. See [development and tests](docs/DEVELOPMENT.md), [architecture](docs/ARCHITECTURE.md) and [Linux porting](docs/PORTING.md).
 
-Here is a starter prompt for Codex.
+If your desktop needs a port, give Codex this prompt.
 
 > Read AGENTS.md and docs/PORTING.md. Check compatibility on this machine without changing the installed app or my profile. Identify the first unsupported requirement and implement the smallest appropriate adapter on a branch. Test with disposable fixtures and prepare a local patch for review. Ask before taking control of my desktop or starting a live session. Do not publish anything.
 
