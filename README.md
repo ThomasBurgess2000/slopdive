@@ -42,6 +42,25 @@ The voice and keyboard buttons turn red when Skydive is unavailable. Click eithe
 
 Codex can still update availability while the app is open. Slopdive never restarts automatically. Once access returns, choose voice or text to start.
 
+## Optional debug logging
+
+Add `"debugLogging": true` to `~/.config/slopdive/config.json` and reopen Slopdive.
+If you use an absolute `XDG_CONFIG_HOME`, the file is `$XDG_CONFIG_HOME/slopdive/config.json`.
+The option is independent of the Mabel button. Both flags default to off.
+
+```json
+{
+  "showMabelButton": false,
+  "debugLogging": true
+}
+```
+
+Set `debugLogging` to `false` and reopen the app to stop recording.
+Existing logs stay in `~/.slopdive-preview/profile/`. They can include full
+service errors and, with Mabel, reply text. Keep those files private.
+For one launch, `SKYDIVE_PREVIEW_DEBUG=1` or `SKYDIVE_PREVIEW_DEBUG=0`
+overrides the saved value. Smoke tests keep diagnostics off.
+
 ## Before installing
 
 | Check | Current status |

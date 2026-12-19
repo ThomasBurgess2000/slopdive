@@ -7,9 +7,14 @@ import childProcess from "node:child_process";
 import trace from "../native-trace.cjs";
 
 // Model the two private child pipes only. Nothing touches the desktop or the network.
-async function fixture(t) {
+async function fixture(t,debug=true) {
   const old=process.env.CONDUX_SKYDIVE_DEBUG;
-  process.env.CONDUX_SKYDIVE_DEBUG="1";
+  const release=process.env.CONDUX_SKYDIVE_RELEASE;
+  if(debug)process.env.CONDUX_SKYDIVE_DEBUG="1";
+  else {
+    delete process.env.CONDUX_SKYDIVE_DEBUG;
+    process.env.CONDUX_SKYDIVE_RELEASE="test";
+  }
   const child=new EventEmitter(), input=new PassThrough(), replies=new PassThrough();
   const lines=[],ops=[],frames=[];
   child.stdio=[null,null,null,Duplex.from({readable:replies,writable:input}),new PassThrough()];
@@ -32,9 +37,14 @@ async function fixture(t) {
       setImmediate(()=>child.emit("close",0));
     }
   });
-  const stub=t.mock.method(childProcess,"spawn",()=>child);
+  const stub=t.mock.method(childProcess,"spawn",(_command,_args,options)=>{
+    assert.equal(options.env.CONDUX_SKYDIVE_DEBUG,debug?"1":undefined);
+    return child;
+  });
   syncBuiltinESMExports();
   t.after(()=>{
+    if(release===undefined)delete process.env.CONDUX_SKYDIVE_RELEASE;
+    else process.env.CONDUX_SKYDIVE_RELEASE=release;
     stub.mock.restore();
     syncBuiltinESMExports();
     if(old===undefined)delete process.env.CONDUX_SKYDIVE_DEBUG;
@@ -103,4 +113,9 @@ test("application writes serialize telemetry, desktop results and typing, rechec
   assert.deepEqual(ops,["send","send","send"]);
   reply("sent");await fourth;await peer.close();
   assert.deepEqual(frames,["telemetry.report","computer.command.results","input.text.append"]);
+});
+
+test("the release marker alone never enables worker diagnostics",async t=>{
+  const {peer}=await fixture(t,false);
+  await peer.close();
 });

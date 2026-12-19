@@ -46,7 +46,26 @@ The voice button or Ctrl+Space starts voice with mic capture. The approved scree
 
 ## Support and removal
 
-`./slopdive doctor` rechecks the local preview. Report only the failure stage and app version. Optional local voice previews can include reply text in their debug logs. Detailed Skydive debug logging is disabled by default in this kit. If you explicitly use `SKYDIVE_PREVIEW_DEBUG=1 ./slopdive run`, the profile can contain full service errors. Keep them private. Ordinary app diagnostics can still exist.
+`./slopdive doctor` rechecks the local preview. Report only the failure stage and app version.
+
+## Optional debug logging
+
+Add `"debugLogging": true` to `~/.config/slopdive/config.json` and reopen Slopdive.
+If you use an absolute `XDG_CONFIG_HOME`, the file is `$XDG_CONFIG_HOME/slopdive/config.json`.
+The option is independent of the Mabel button. Both flags default to off.
+
+```json
+{
+  "showMabelButton": false,
+  "debugLogging": true
+}
+```
+
+Set `debugLogging` to `false` and reopen the app to stop recording.
+Existing logs stay in `~/.slopdive-preview/profile/`. They can include full
+service errors and, with Mabel, reply text. Keep those files private.
+For one launch, `SKYDIVE_PREVIEW_DEBUG=1` or `SKYDIVE_PREVIEW_DEBUG=0`
+overrides the saved value. Smoke tests keep diagnostics off.
 
 After quitting, `./slopdive remove` sends only this preview's application copy to desktop Trash. Its separate profile is retained in `~/.slopdive-preview/profile`. Sign out in the preview first if you do not plan to use it again. To dispose of the remaining preview data, use your file manager to trash that private preview directory after quitting. Do not remove your regular Codex files. System Codex updates do not change the preview. To update Slopdive, remove the old preview with its matching launcher before preparing a new kit.
 

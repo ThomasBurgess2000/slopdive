@@ -94,7 +94,8 @@ test("native channel handles status messages and only records a complete session
   const dir=await temporary(t);
   // Private test doubles for the child and the packaging context. No actual
   // microphone, portal or network. Exercise the same duplex and frame path.
-  await writeFile(join(dir,"guest-consent.cjs"),await readFile(new URL("./guest-consent.cjs",import.meta.url)));
+  for(const file of ["guest-consent.cjs","native-trace.cjs"])
+    await writeFile(join(dir,file),await readFile(new URL("./"+file,import.meta.url)));
   await writeFile(join(dir,"disposable.cjs"),"module.exports={persistentPermitted:()=>true,nativeDesktop:true};");
   let child, delay=0;
   t.mock.timers.enable({apis:["setTimeout"]});
@@ -324,4 +325,58 @@ test("diagnostic summaries retain failure signals without imposing a reliability
   const action={stage:"session-end",build:a,ok:true,removed:true,microphone:true,frame:true,action:true};
   const rows=[action,{stage:"input-failed",build:a},{...action,build:b},{...action,action:false}];
   assert.deepEqual(summarise(rows,a),{attempts:0,submitted:0,shown:0,closed:1,failures:1});
+});
+
+test("logging and the Mabel button are independent opt-ins outside the app profile",async t=>{
+  const home=await temporary(t),folder=join(home,".config","slopdive");
+  const file=join(folder,"config.json");
+  const session={HOME:home,DISPLAY:":99",XDG_RUNTIME_DIR:home,DBUS_SESSION_BUS_ADDRESS:"test",
+    CONDUX_SKYDIVE_DEBUG:"1",CONDUX_MABEL_BUTTON:"1"};
+  const flags=(extra={},options={})=>{
+    const {env,buttonRequested}=launchPlan("/package",join(home,"private"),"test",{...session,...extra},options);
+    assert.equal(env.SKYDIVE_PREVIEW_DEBUG,undefined);
+    return [env.CONDUX_SKYDIVE_DEBUG==="1",buttonRequested];
+  };
+  const off=[false,false];
+  assert.deepEqual(flags(),off);
+  await mkdir(folder,{recursive:true});
+  for(const raw of ["","null","[]","not json","{}",'{"debugLogging":1}','{"debugLogging":"true"}',
+    JSON.stringify({debugLogging:true,pad:"x".repeat(16384)})]){
+    await writeFile(file,raw);
+    assert.deepEqual(flags(),off);
+  }
+  for(const debugLogging of [false,true])for(const showMabelButton of [false,true]){
+    await writeFile(file,JSON.stringify({showMabelButton,debugLogging}));
+    assert.deepEqual(flags(),[debugLogging,showMabelButton]);
+    assert.deepEqual(flags({SKYDIVE_PREVIEW_DEBUG:"1"}),[true,showMabelButton]);
+    assert.deepEqual(flags({SKYDIVE_PREVIEW_DEBUG:"0"}),[false,showMabelButton]);
+    assert.deepEqual(flags({XDG_CONFIG_HOME:join(home,"private")}),off);
+    assert.deepEqual(flags({XDG_CONFIG_HOME:join(home,".config")}),[debugLogging,showMabelButton]);
+    for(const mode of [{offline:true},{preview:true}])assert.deepEqual(flags({SKYDIVE_PREVIEW_DEBUG:"1"},mode),off);
+  }
+});
+
+test("enabling diagnostics starts a timeline and disabling them preserves existing logs",async t=>{
+  const original=process.env, home=await temporary(t), profile=join(home,"profile");
+  process.env={PATH:original.PATH,HOME:home,DISPLAY:":99",XDG_RUNTIME_DIR:home,DBUS_SESSION_BUS_ADDRESS:"test"};
+  t.after(()=>{process.env=original});
+  const {runtime,id}=await candidateFixture(t,{appScript:[
+    "#!/bin/sh","set -eu","echo CONDUX_SKYDIVE_HOST_ATTACHED","echo CONDUX_SKYDIVE_RENDERER_READY",
+    'echo "CONDUX_SKYDIVE_EVENT {\\"stage\\":\\"session-end\\"}"',
+    'echo "${CONDUX_SKYDIVE_DEBUG:-0}" > "$HOME/debug-mode"',
+  ].join("\n")});
+  const folder=join(home,".config","slopdive"), file=join(profile,"skydive-debug.jsonl");
+  await mkdir(folder,{recursive:true});
+  const run=async flag=>{
+    await writeFile(join(folder,"config.json"),JSON.stringify({debugLogging:flag}));
+    await launch(runtime,profile,{id});
+    assert.equal((await readFile(join(profile,"debug-mode"),"utf8")).trim(),flag?"1":"0");
+  };
+  await run(false);
+  await assert.rejects(readFile(file),{code:"ENOENT"});
+  await run(true);
+  const log=await readFile(file,"utf8");
+  assert.match(log,/session-end/);
+  await run(false);
+  assert.equal(await readFile(file,"utf8"),log);
 });

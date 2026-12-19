@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
-import {existsSync,lstatSync,realpathSync} from "node:fs";
-import {lstat, mkdir, readFile, rm} from "node:fs/promises";
+import {existsSync,lstatSync,readFileSync,realpathSync} from "node:fs";
+import {mkdir, readFile, rm} from "node:fs/promises";
 import {basename,dirname,isAbsolute,join} from "node:path";
 import {diagnosticLog} from "./diagnostic-log.mjs";
 import {spawn} from "node:child_process";
@@ -18,17 +18,28 @@ export function packagedSandbox() {
   }catch(e){if(e.code!=="ENOENT")throw e;}
 }
 
-// Read the user's preference before switching to the private app home.
-// The footer is opt-in. The dedicated launcher is independent of this flag.
-export async function showMabelButton(session=process.env) {
+// Read user choices once per app launch, before switching HOME to the
+// private profile. Each option needs a literal JSON true.
+function launchFlags(session) {
   const config=session.XDG_CONFIG_HOME;
   const base=config && isAbsolute(config) ? config : session.HOME && join(session.HOME,".config");
-  if (!base) return false;
-  try {
-    const file=join(base,"slopdive","config.json");
-    const info=await lstat(file);
-    return info.isFile() && info.size<=16384 && JSON.parse(await readFile(file,"utf8"))?.showMabelButton===true;
-  } catch { return false; }
+  let settings;
+  if (base) {
+    try {
+      const file=join(base,"slopdive","config.json");
+      const info=lstatSync(file);
+      if(info.isFile() && info.size<=16384)settings=JSON.parse(readFileSync(file,"utf8"));
+    } catch { /* Missing or malformed preferences leave both options off. */ }
+  }
+  const override=session.SKYDIVE_PREVIEW_DEBUG;
+  return {
+    showMabelButton:settings?.showMabelButton===true,
+    debugLogging:override===undefined ? settings?.debugLogging===true : override==="1",
+  };
+}
+
+export async function showMabelButton(session=process.env) {
+  return launchFlags(session).showMabelButton;
 }
 
 // Launch the verified copy directly. Keep Chromium's normal sandbox and
@@ -45,8 +56,8 @@ export function launchPlan(runtime,home,nonce,session=process.env,{offline=false
   for(const k of ["DISPLAY","XAUTHORITY","XDG_RUNTIME_DIR","DBUS_SESSION_BUS_ADDRESS",
     "XDG_SESSION_TYPE","XDG_CURRENT_DESKTOP","USER","LOGNAME","LANG","LC_ALL","PULSE_SERVER","WAYLAND_DISPLAY"])
     if(session[k])env[k]=session[k];
-  // Promotion switches profiles, never the diagnostic policy.
-  if(!offline && !preview && session.SKYDIVE_PREVIEW_DEBUG==="1")env.CONDUX_SKYDIVE_DEBUG="1";
+  const flags=offline || preview ? undefined : launchFlags(session);
+  if(flags?.debugLogging)env.CONDUX_SKYDIVE_DEBUG="1";
   const helper=packagedSandbox();
   if(helper)env.CHROME_DEVEL_SANDBOX=helper;
   const app=join(runtime,"ChatGPT");
@@ -58,7 +69,7 @@ export function launchPlan(runtime,home,nonce,session=process.env,{offline=false
     delete env.PULSE_SERVER;
     args.push("--disable-gpu","--disable-background-networking");
   }
-  return {command:offline?"/usr/bin/unshare":app,args,env};
+  return {command:offline?"/usr/bin/unshare":app,args,env,buttonRequested:flags?.showMabelButton===true};
 }
 
 export async function launch(runtime,profile,options={}) {
@@ -81,7 +92,7 @@ async function launchOnce(runtime,profile,{offline=false,preview=false,id=basena
     throw Error("Invalid Skydive profile");
 
   const nonce=randomUUID();
-  const {command,args,env}=launchPlan(runtime,profile,nonce,process.env,{offline,preview});
+  const {command,args,env,buttonRequested}=launchPlan(runtime,profile,nonce,process.env,{offline,preview});
   env.CONDUX_SKYDIVE_RELEASE=id;
   const supervised=!check && typeof verifyRestart==="function";
   if (supervised) env.CONDUX_SKYDIVE_RESTART="1";
@@ -91,7 +102,7 @@ async function launchOnce(runtime,profile,{offline=false,preview=false,id=basena
   // needs the optional worker, synthesizers or private artwork.
   let voice;
   const optional=env.CONDUX_SKYDIVE_CHANNEL==="canary" || env.CONDUX_SKYDIVE_CHANNEL==="preview";
-  if(optional && supervised && await showMabelButton() &&
+  if(optional && supervised && buttonRequested &&
       existsSync(join(dirname(profile),"mabel/scene/galaxy.png"))){
     try {
       const {supervise}=await import("./mabel-host.mjs");

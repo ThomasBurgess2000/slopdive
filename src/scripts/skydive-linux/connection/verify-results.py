@@ -16,7 +16,9 @@ import time
 if not sys.flags.isolated or [s.split(":")[0].strip() for s in
         Path("/proc/net/dev").read_text().splitlines()[2:]] != ["lo"]:
     raise SystemExit("Private loopback namespace required")
-here = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).parent
+sustain = "--sustain" in sys.argv[1:]
+args = [v for v in sys.argv[1:] if v != "--sustain"]
+here = Path(args[0]).resolve() if args else Path(__file__).parent
 ext = "mjs" if (here / "outgoing.mjs").exists() else "mts"
 script = """
 import {encodeDesktopResult} from "./outgoing.EXT";
@@ -59,11 +61,8 @@ def make_peer():
     assert peer.rtc
     peer.pipeline.add(peer.rtc)
     peers.append(peer)
-    ice = peer.rtc.get_property("ice-agent")
-    # Some libnice/GI combinations expose the bin's sole reference to
-    # Python. Keep one reference for the wrapper across bin teardown.
-    if ice.__grefcount__ == 1:
-        ice._ref()
+    ice = rtc["configure_connectivity"](peer.rtc)
+    assert ice.get_property("agent").get_property("keepalive-conncheck")
     local_agents.append(ice)
     assert ice.emit("add-local-ip-address", "127.0.0.1")
     assert peer.pipeline.set_state(Gst.State.PLAYING) != Gst.StateChangeReturn.FAILURE
@@ -108,7 +107,10 @@ try:
     # Replace the local pipe receipt sink only. Peer.request uses the
     # real channel send method and the other peer is the receipt oracle.
     a.request.__func__.__globals__["emit"] = sent.append
-    for frame in frames:
+    started = time.monotonic()
+    for index, frame in enumerate(frames):
+        if sustain:
+            wait(lambda: time.monotonic() >= started + index * .25)
         a.request({"op":"send","binary":False,"data":base64.b64encode(frame.encode()).decode()})
     wait(lambda: len(received) == len(frames))
     assert received == frames and sent == ["sent"] * 256
@@ -119,6 +121,9 @@ try:
         result, = packet["results"]
         assert result["command_id"] == "local-"+str(i)
         assert result["status"] == ("succeeded","succeeded","failed","skipped")[i%4]
+    if sustain:
+        assert time.monotonic() - started > 60
+        print("PASS data channel still open after 63 seconds of traffic")
     print("PASS 256 ordered result frames received on the second WebRTC peer, with distinct event and command IDs")
 finally:
     for peer in peers:

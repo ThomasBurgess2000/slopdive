@@ -521,6 +521,22 @@ class AudioSender:
         return Gst.PadProbeReturn.OK
 
 
+def configure_connectivity(rtc):
+    """Use libnice's own periodic request/reply checks on older GStreamer too."""
+    engine = rtc.get_property("ice-agent")
+    # Some 1.24 introspection builds hand out the bin's sole reference.
+    if engine.__grefcount__ == 1:
+        engine._ref()
+    agent = engine.get_property("agent")
+    # Preserve any consent policy selected by GStreamer at construction.
+    # Older builds default to indications, which do not solicit a response.
+    if not agent.get_property("keepalive-conncheck"):
+        agent.set_property("keepalive-conncheck", True)
+    if not agent.get_property("keepalive-conncheck"):
+        raise RuntimeError("ICE request checks unavailable")
+    return engine
+
+
 def source_pipeline(audio, video, *, local_only=False):
     # Both local decode taps consume the same RTP payloads that feed the peer.
     for pt in [audio, video]:
@@ -842,6 +858,7 @@ class Peer:
         self.pipeline.get_by_name("voice_check").connect("new-sample", self.decoded, "audio")
         self.pipeline.get_by_name("screen_check").connect("new-sample", self.decoded, "video")
         self.rtc = self.pipeline.get_by_name("peer")
+        self.local_agent = configure_connectivity(self.rtc)
         bus = self.pipeline.get_bus()
         bus.add_signal_watch()
         bus.connect("message::error", self.bus_error)
@@ -1059,7 +1076,11 @@ class Peer:
         source = self.pipeline.get_by_name("screen_source")
         caps = source.get_static_pad("src").get_current_caps()
         width, height = screen_size(caps)
-        emit("prepared", media=media, width=width, height=height, **self.counters())
+        checks = {}
+        if os.environ.get("CONDUX_SKYDIVE_DEBUG") == "1":
+            nice = self.local_agent.get_property("agent")
+            checks["iceChecks"] = ("consent" if nice.get_property("consent-freshness") else "keepalive")
+        emit("prepared", media=media, width=width, height=height, **checks, **self.counters())
         return False
 
     def gathered(self):
@@ -1127,7 +1148,6 @@ class Peer:
                 names = [line.split(":")[0].strip() for line in
                          Path("/proc/net/dev").read_text().splitlines()[2:]]
                 check(names == ["lo"])
-                self.local_agent = self.rtc.get_property("ice-agent")
                 check(self.local_agent.emit("add-local-ip-address", "127.0.0.1"))
             self.gathering = True
             self.operation("set-local-description", self.offer)

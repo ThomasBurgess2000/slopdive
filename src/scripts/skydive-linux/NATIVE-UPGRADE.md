@@ -107,7 +107,7 @@ libraries. System GStreamer and the stock app stay unchanged.
 
 [Acceptance criteria and current evidence](NATIVE-RELIABILITY.md)
 
-Set `SKYDIVE_PREVIEW_DEBUG=1` to explicitly enable private diagnostics. The rotating logs
+Set `debugLogging` to `true` in `~/.config/slopdive/config.json` to enable private diagnostics. The rotating logs
 are `canary-profile/skydive-debug.jsonl` and `stable-profile/skydive-debug.jsonl`
 under the Skydive slot. The terminal also shows progress. Each launch
 has a new local run ID. Look for availability, native portal selection,
@@ -120,7 +120,12 @@ report. [Usage notices and debugging](NATIVE-USAGE.md) describes the Mac
 reference, coverage, lifetime and limits.
 `./dev status` summarises the two profiles separately.
 A submitted action means the desktop portal accepted the request.
-Keep debugging enabled through at least a day of trouble-free real use.
+The default is off. An absolute `XDG_CONFIG_HOME` replaces `~/.config`.
+The launcher rereads settings at each app start. For a single launch,
+`SKYDIVE_PREVIEW_DEBUG=1` enables logging and `SKYDIVE_PREVIEW_DEBUG=0`
+disables it. Offline fixtures keep diagnostics off. Turning logging off
+preserves existing files and leaves Mabel's button preference unchanged.
+During reliability testing, keep debugging enabled through at least a day of trouble-free real use.
 Review trial outcomes with the tester.
 There is no automatic cutoff.
 

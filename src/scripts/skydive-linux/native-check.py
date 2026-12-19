@@ -44,12 +44,8 @@ if rtc["screen_size"](Gst.Caps.from_string("video/x-raw,width=640,height=360")) 
 
 # Construction is enough to verify the effective native policy. Do not
 # gather candidates or create any external connections in the doctor.
-if (base / "connection/ice").is_dir():
+if not (probe and needs_ice):
     rtc_bin = Gst.ElementFactory.make("webrtcbin")
-    engine = rtc_bin.get_property("ice-agent")
-    # The 1.24 introspection wrapper returns a borrowed reference here.
-    if engine.__grefcount__ == 1:
-        engine._ref()
-    nice = engine.get_property("agent")
-    if not all(nice.get_property(flag) for flag in ("consent-freshness", "keepalive-conncheck")):
-        raise RuntimeError("Expected periodic connectivity checks")
+    engine = rtc["configure_connectivity"](rtc_bin)
+    if (base / "connection/ice").is_dir() and not engine.get_property("agent").get_property("consent-freshness"):
+        raise RuntimeError("Expected periodic consent checks with the private ICE libraries")

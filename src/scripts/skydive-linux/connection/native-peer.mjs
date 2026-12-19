@@ -66,7 +66,7 @@ export class NativePeer {
     this.#child = spawn("/usr/bin/python3", ["-IB", script], {
       stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
       env: {
-        ...(diagnostic ? { CONDUX_SKYDIVE_DEBUG: "1" } : {}),
+        ...(process.env.CONDUX_SKYDIVE_DEBUG==="1" ? { CONDUX_SKYDIVE_DEBUG: "1" } : {}),
         PATH: "/usr/bin:/bin", LANG: "C.UTF-8",
         GST_REGISTRY: selected ? join(process.env.HOME,".cache","skydive-rtc-"+selected.id+".bin") : "/dev/null",
         ...(selected ? {LD_LIBRARY_PATH:join(dirname(script),"ice")} : {}),
@@ -197,6 +197,8 @@ export class NativePeer {
     const result = await this.#request({ op: "prepare", plan: { id, label, ordered, audioPT, videoPT, direction } }, "prepared");
     if (result.media?.join(",") !== "audio,video,application" || !(result.audio > 0 && result.video > 0))
       throw Error("Missing native media attachment");
+    if (["consent", "keepalive"].includes(result.iceChecks))
+      diagnostic?.trace("ice-checks",{state:result.iceChecks});
     const { width, height } = result;
     if (![width, height].every(n => Number.isSafeInteger(n) && n > 0))
       throw Error("Missing generated screen dimensions");

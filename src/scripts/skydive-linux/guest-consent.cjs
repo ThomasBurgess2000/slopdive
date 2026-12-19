@@ -152,7 +152,7 @@ function connect() {
   const socket = nativeDesktop ? localPair(()=>!!active?.home) : inherited(identity);
   if (!socket) return;
   let active, serial = 0, status;
-  const diagnostic = nativeDesktop && process.env.CONDUX_SKYDIVE_DEBUG==="1" ? require("./native-trace.cjs") : null;
+  const diagnostic = nativeDesktop ? require("./native-trace.cjs") : null;
   const trace = (stage, detail = {}) => {
     if (nativeDesktop) return diagnostic?.trace(stage,{...detail,job:serial});
     // Content-free diagnostic log in guest storage, separate from the

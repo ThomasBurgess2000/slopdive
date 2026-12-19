@@ -49,7 +49,7 @@ separately on the exact canary.
 
 ## Inspect a failure
 
-Both channels keep debugging on. In the selected private profile, correlate
+With `debugLogging` enabled, correlate these files in the selected private profile. Use
 `skydive-debug.jsonl` and `skydive-errors.jsonl` by `errorId`, run and time.
 The error file is created on the first failure. Read `raw` as a string to
 recover the entire original UTF-8 payload. Non-UTF-8 bodies use base64.
