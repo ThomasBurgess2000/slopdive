@@ -140,6 +140,56 @@ def kde_layout(display, stream):
     return monitor, monitor.get_geometry(), [monitor]
 
 
+def confirm_workspace(Gtk, count, wait, cancelled):
+    """A KDE grant can cover several monitors without a source picker."""
+    dialog = Gtk.MessageDialog(
+        modal=True, message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.NONE,
+        text=f"Share all {count} displays with Skydive?")
+    try:
+        dialog.set_title("Slopdive")
+        dialog.format_secondary_text(
+            "KDE grouped these displays into one desktop. Skydive will see the contents "
+            "of every display and can control apps across them. Cancel to keep them private.")
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button(f"Share all {count} displays", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        choices = []
+        dialog.connect("response", lambda _, response: choices.append(response))
+        dialog.show_all()
+        answered = wait(lambda: cancelled() or bool(choices), 60)
+        return answered and choices == [Gtk.ResponseType.ACCEPT] and not cancelled()
+    finally:
+        dialog.destroy()
+
+
+def approve_layout(display, Gtk, request, wait, withdrawn, current):
+    # Observe changes before asking KScreen. The sole owner of these signal
+    # handlers is the short-lived portal process for this one call.
+    def changed(*_):
+        request.session_closed = True
+
+    for event in ("monitor-added", "monitor-removed"):
+        display.connect(event, changed)
+    for i in range(display.get_n_monitors()):
+        monitor = display.get_monitor(i)
+        for event in ("notify::geometry", "notify::scale-factor"):
+            monitor.connect(event, changed)
+
+    def cancelled():
+        return request.session_closed or request.bus.is_closed() or withdrawn()
+
+    layout = kde_layout(display, request.stream[1])
+    count = len(layout[2])
+    if cancelled() or not current():
+        return None
+    if count > 1 and not confirm_workspace(Gtk, count, wait, cancelled):
+        return None
+    # Drain queued monitor and portal notifications, including during a
+    # restored selection. The app has not yet received SELECTED.
+    wait(lambda: True, 0)
+    return layout if not cancelled() and current() else None
+
+
 def share(address):
     from gi.repository import Gio, GLib
     base = runpy.run_path(str(HERE / "portal-request.py"))
@@ -161,6 +211,8 @@ def share(address):
     request.replacement = None
     wait = base["wait_for"]
     withdrawn = base["withdrawn"]
+    plasma = os.getenv("XDG_SESSION_TYPE") == "wayland" and os.getenv("XDG_CURRENT_DESKTOP") == "KDE"
+    approved = None
 
     def current():
         return (not request.session_closed and not bus.is_closed() and owner() == peer and
@@ -174,17 +226,14 @@ def share(address):
             from gi.repository import Gdk, Gtk
             display = Gdk.Display.get_default()
             position = request.stream[1].get("position")
-            if os.getenv("XDG_SESSION_TYPE") == "wayland" and os.getenv("XDG_CURRENT_DESKTOP") == "KDE":
-                monitor, self.geometry, self.monitors = kde_layout(display, request.stream[1])
-                for output in self.monitors:
-                    output.connect("notify::geometry", lambda *_: setattr(request, "session_closed", True))
-                display.connect("monitor-added", lambda *_: setattr(request, "session_closed", True))
+            if plasma:
+                monitor, self.geometry, self.monitors = approved
             else:
                 monitor = (display.get_monitor_at_point(*position) if position else
                            display.get_primary_monitor() or display.get_monitor(0))
                 self.geometry = monitor.get_geometry()
+                display.connect("monitor-removed", lambda *_: setattr(request, "session_closed", True))
             self.workarea = monitor.get_workarea()
-            display.connect("monitor-removed", lambda *_: setattr(request, "session_closed", True))
             self.build(Gtk, Gdk, post)
             handler = monitor.connect("notify::workarea", self.workarea_changed)
             self.bar.connect("destroy", lambda *_: monitor.disconnect(handler))
@@ -213,6 +262,15 @@ def share(address):
             if not request.restoring:
                 return
             emit("RESTORED")
+        if plasma:
+            import gi
+            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gdk", "3.0")
+            from gi.repository import Gdk, Gtk
+            approved = approve_layout(Gdk.Display.get_default(), Gtk, request, wait, withdrawn, current)
+            if approved is None:
+                emit("DECLINED")
+                return
         if request.saved:
             tokens["store_token"](request.saved, request.replacement)
         emit("SELECTED")

@@ -26,7 +26,9 @@ Start with `./slopdive compat` to print a local environment summary without touc
 
 ### Display and video settings
 
-The experimental KDE Plasma Wayland path uses the KDE ScreenCast and RemoteDesktop portals, PipeWire and XWayland. Install the KDE portal backend, XWayland, `xdpyinfo` and `kscreen-doctor` from your distribution. Electron and the GTK controls use XWayland. **KDE can share every monitor in one stream without a monitor picker.** The Stop bar uses the primary monitor. A monitor layout change can end the session.
+The experimental KDE Plasma Wayland path uses the KDE ScreenCast and RemoteDesktop portals, PipeWire and XWayland. Install the KDE portal backend, XWayland, `xdpyinfo` and `kscreen-doctor` from your distribution. Electron and the GTK controls use XWayland.
+
+**KDE can group all displays into one stream without showing a monitor picker.** For a combined desktop, Slopdive asks you to confirm the number of displays before starting each session, even with a saved portal permission. Choose **Cancel** to leave them private. An unanswered prompt expires after one minute. If Slopdive cannot reconcile the stream and monitor layouts, it cancels the session. Stop sits on the primary monitor. A layout change can end the session.
 
 The default video size is 640×360. Set `SLOPDIVE_SIZE` before launching to use a higher resolution. For example, run `SLOPDIVE_SIZE=2560x1040 ./slopdive run` for a wide desktop. Choose a size close to the shared desktop's aspect ratio. The encoder scales the whole image to fit. Available presets are 1280x720, 1920x1080, 2560x1440, 1280x520, 1920x780 and 2560x1040. Higher resolutions increase CPU, bandwidth and shared memory usage. The larger frames use two unlinked buffers on `/dev/shm`. Restart without the variable to return to the default.
 

@@ -74,6 +74,49 @@ class PlasmaLayout(unittest.TestCase):
         self.assertEqual((geometry.width, geometry.height, len(group)), (3850, 2400, 2))
 
 
+class PlasmaConsent(unittest.TestCase):
+    def setUp(self):
+        self.handlers = {}
+        connect = lambda event, handler: self.handlers.update({event: handler})
+        self.monitor = SimpleNamespace(connect=connect)
+        self.display = SimpleNamespace(get_monitor=lambda _: self.monitor, get_n_monitors=lambda: 2,
+                                       connect=connect)
+        self.request = SimpleNamespace(session_closed=False, stream=(1, {}), restoring=True,
+                                       bus=SimpleNamespace(is_closed=lambda: False))
+
+    def approve(self, count, answer, current=lambda: True):
+        approve = native["approve_layout"]
+        group = (self.monitor, None, [self.monitor] * count)
+        with patch.dict(approve.__globals__, kde_layout=lambda *_: group, confirm_workspace=answer):
+            return approve(self.display, None, self.request, lambda *_: True, lambda: False, current)
+
+    def test_single_monitor_has_no_additional_prompt(self):
+        self.assertIsNotNone(self.approve(1, self.fail))
+
+    def test_combined_scope_needs_its_own_decision_even_on_restore(self):
+        for restoring in (True, False):
+            self.request.restoring = restoring
+            counts = []
+            self.assertIsNone(self.approve(2, lambda _, n, *_args: counts.append(n)))
+            self.assertEqual(counts, [2])
+            self.assertIsNotNone(self.approve(2, lambda *_: True))
+
+    def test_layout_change_during_confirmation_prevents_sharing(self):
+        for event in ("monitor-added", "monitor-removed", "notify::geometry", "notify::scale-factor"):
+            self.request.session_closed = False
+
+            def change(*_):
+                self.handlers[event]()
+                return True
+
+            self.assertIsNone(self.approve(2, change))
+            self.assertTrue(self.request.session_closed)
+
+    def test_retired_grant_never_opens(self):
+        self.assertIsNone(self.approve(2, self.fail, lambda: False))
+        self.assertIsNone(self.approve(2, lambda *_: True, iter([True, False]).__next__))
+
+
 class RejectSelection(unittest.TestCase):
     def test_private_restore_reference_rotates_once_and_rejects_links(self):
         with tempfile.TemporaryDirectory() as directory:
