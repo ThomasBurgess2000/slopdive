@@ -14,6 +14,7 @@ The command-line examples assume the repository root. The documentation under `s
 | `pnpm run test:media` | GTK, audio and video, private Xvfb input, and optional guest composition fixtures. Needs the [media dependencies](../packaging/README.md), Xvfb, xauth, xdotool, X11 utilities and QEMU for option checks. Private fixture checks report skips when inputs are absent. |
 | `pnpm run test:session` | Local controller with only loopback visible. Use a disposable network namespace. |
 | `pnpm run test:ui` | Electron composer on private Xvfb. Set `SKYDIVE_TEST_ELECTRON` to an absolute trusted Electron executable. Tested with Electron 42.1.0. Requires a working Chromium sandbox. |
+| `python3 -IB src/scripts/skydive-linux/test-workspace.py windows` | Checks Mabel's launcher against synthetic applications on private Xvfb and Mutter workspaces. Requires GTK 3, gir1.2-wnck-3.0, Mutter with X11, wmctrl, xauth and dbus-run-session. |
 | `pnpm run pack:preview` | Rebuild a checked user installer from the current clean commit. |
 
 Without pnpm run `python3 -IB scripts/check-source.py`, `python3 -IB scripts/test.py` and `python3 -IB scripts/package.py` directly. Run the optional isolated session checks with `unshare --user --map-current-user --net -- node src/scripts/skydive-linux/session.test.mjs`. If the system does not permit this, use a suitable isolated test environment. Do not turn off security settings.

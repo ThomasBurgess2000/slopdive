@@ -34,6 +34,8 @@ The preview expects separately provisioned, trusted assets in `~/.slopdive-previ
 
 Mabel plays a local greeting each time you open her from Codex while idle. Going back to Codex or starting a call cuts the greeting short. Switching between apps, returning during a call and pressing Stop all stay quiet.
 
+On X11 with libwnck 3 installed, Mabel's app search offers open windows on the shared monitor across workspaces. Enter switches to a matching window and restores it if minimized. Shift+Enter explicitly asks the desktop to launch the app again. When the selected window has closed or another monitor owns it, the switch stops. On Wayland and systems without libwnck, use the desktop app switcher to return to a running app. The search panel there can only launch installed applications.
+
 ## Desktop completion coverage
 
 The Linux session reports ordinary input and display outcomes. The remaining specialised gaps are [click review and cancellation](https://github.com/gerrywastaken/slopdive/issues/1), [canvas listing](https://github.com/gerrywastaken/slopdive/issues/2) and [optional inspection](https://github.com/gerrywastaken/slopdive/issues/3). [Safety-event parity](https://github.com/gerrywastaken/slopdive/issues/4) is tracked separately. See the [command result notes](../src/scripts/skydive-linux/connection/README.md#native-desktop-completion-reports) for the tested boundary.

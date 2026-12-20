@@ -166,8 +166,9 @@ const mabelPreference = [
   "Ready-made phrases include Well now. / I had a feeling. / Well, that figures. / I reckon so. / Fair enough.",
   "Keep longer details, code, paths and sensitive information in silent visible text outside the tags.",
   "Keep all typing and other commands in their ordinary plain format.",
-  "For apps, use Spotlight to open Mabel's Apps panel. Type the installed app name, check the highlighted result,",
-  "then press Return. Escape dismisses the panel.",
+  "Use the app switcher to return to the previous window. For a specific app use Spotlight, then type its name.",
+  "Prefer an existing Switch tile. Choose with arrows and Return. Check the visible window before typing.",
+  "Return opens a closed app. Shift+Return launches again when the user wants another window. Escape dismisses the panel.",
 ].join(" ");
 
 function freshDesktopBody(offer: RTCSessionDescriptionInit, signal: AbortSignal,

@@ -1,5 +1,6 @@
-"""Mabel's local equivalent of Spotlight. Only installed application IDs
-returned by the desktop catalogue can be launched, without arguments."""
+"""Mabel's window switcher and launcher. Only installed application IDs
+can be launched. Window identities stay local to the active portal grant."""
+from collections import namedtuple
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import pwd
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 
 
@@ -41,7 +43,7 @@ def installed():
         source = icon.get_file().get_path() if isinstance(icon, Gio.FileIcon) else None
         result.append([app.get_display_name(), key, source or (names[0] if names else "application-x-executable"),
                        app.get_name(), app.get_generic_name() or "", app.get_executable() or "",
-                       " ".join(app.get_keywords() or [])])
+                       " ".join(app.get_keywords() or []), app.get_startup_wm_class() or ""])
     return sorted(result)
 
 
@@ -49,13 +51,19 @@ def normal(value):
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", value).casefold()))
 
 
-def matches(catalogue, needle):
+def matches(catalogue, needle, running=()):
     query = normal(needle)
     if needle and not query:
         return []
     def score(row):
-        name, key, _, native, generic, exe, keywords = row
+        name, key, _, native, generic, exe, keywords = row[:7]
         labels = [normal(v) for v in (name, native, generic, os.path.basename(exe)) if v]
+        if key == "chatgpt.desktop":
+            labels.extend(("codex", "chatgpt"))
+        if key == "google-chrome.desktop":
+            labels.append("chrome")
+        if key == "slopdive-preview.desktop":
+            labels.extend(("slopdive", "mabel", "skydive"))
         if query in labels:
             return 0
         if any(v.startswith(query) for v in labels):
@@ -64,8 +72,100 @@ def matches(catalogue, needle):
             return 2
         combined = " ".join(labels + [normal(key[:-8]), normal(keywords)])
         return 3 if all(part in combined for part in query.split()) else 4
-    results = [(score(row), row) for row in catalogue]
-    return [row for rank,row in sorted(results) if rank < 4][:6]
+    results = [(score(row), row[1] not in running, row) for row in catalogue]
+    return [row for rank,_,row in sorted(results) if rank < 4][:6]
+
+
+def window_key(group, instance, identities):
+    # Several Electron apps share WM_CLASS. Never promote a test copy
+    # to regular Codex just because both use the ChatGPT executable.
+    if group.casefold() == "chatgpt":
+        instance = instance.casefold()
+        if ".slopdive-preview/" in instance:
+            return ("slopdive-pr5.desktop" if "/pr5-" in instance else "slopdive-preview.desktop")
+        if "/canary-profile/" in instance:
+            return "condux-skydive-native.desktop"
+        if "/stable-profile/" in instance or ".condux" in instance:
+            return None
+    return identities.get(group.casefold())
+
+
+# libwnck owns the window objects. Never retain them across GTK events:
+# destroying an app may also release its class group and workspace.
+Window = namedtuple("Window", "identity here desk local minimized title")
+
+
+class OpenWindows:
+    """Match X11 top-level windows by application identity, never by title."""
+    def __init__(self, area):
+        import gi
+        gi.require_version("Wnck", "3.0")
+        gi.require_version("GdkX11", "3.0")
+        from gi.repository import Wnck, GdkX11
+        self.wnck, self.x11 = Wnck, GdkX11
+        self.screen = Wnck.Screen.get_default()
+        self.area = area
+        if self.screen is None:
+            raise RuntimeError("No X11 window manager")
+
+    def on_display(self, window):
+        x, y, width, height = window.get_geometry()
+        area = self.area
+        return (area.x <= x + width / 2 < area.x + area.width and
+                area.y <= y + height / 2 < area.y + area.height)
+
+    def snapshot(self, catalogue):
+        identities = {row[1][:-8].casefold(): row[1] for row in catalogue}
+        for row in catalogue:
+            if len(row) > 7 and row[7]:
+                identities.setdefault(row[7].casefold(), row[1])
+        self.screen.force_update()
+        current = self.screen.get_active_workspace()
+        rows = {}
+        for w in reversed(self.screen.get_windows_stacked() or []):
+            if (w.is_skip_tasklist() or w.get_window_type() != self.wnck.WindowType.NORMAL
+                    or w.get_pid() == os.getpid()):
+                continue
+            key = window_key(w.get_class_group_name() or "", w.get_class_instance_name() or "", identities)
+            if key:
+                space = w.get_workspace()
+                here, local = self.on_display(w), space in (current, None)
+                minimized = w.is_minimized()
+                title = w.get_name() if here and local and not minimized else ""
+                rows.setdefault(key, []).append(Window((w.get_xid(),w.get_pid()), here,
+                    space.get_number()+1 if space else None, local, minimized, title or ""))
+        for group in rows.values():
+            group.sort(key=lambda w: (not w.here, not w.local, w.minimized))
+        return rows
+
+    def activate(self, identity, timestamp, valid):
+        target = self.wnck.Window.get(identity[0])
+        if not target or not valid() or target.get_pid()!=identity[1] or not self.on_display(target):
+            return False
+        workspace = target.get_workspace()
+        if workspace and workspace != self.screen.get_active_workspace():
+            workspace.activate(timestamp)
+        if target.is_minimized():
+            target.unminimize(timestamp)
+        target.activate(timestamp)
+        del target, workspace
+        # Keep the next command behind this one until focus really moves.
+        # Never retry a refused switch as a new launch.
+        from gi.repository import GLib
+        context = GLib.MainContext.default()
+        deadline = time.monotonic() + 0.8
+        while valid() and time.monotonic() < deadline:
+            for _ in range(10):
+                if not context.iteration(False):
+                    break
+            if not valid():
+                return False
+            active = self.screen.get_active_window()
+            if active and (active.get_xid(), active.get_pid()) == identity:
+                return True
+            del active
+            time.sleep(.015)
+        return False
 
 
 def launch(key, env):
@@ -92,6 +192,13 @@ class Apps:
         self.window = None
         self.catalogue = None
         self.child = None
+        self.windows = None
+        self.launched = {}
+        if self.env.get("XDG_SESSION_TYPE") == "x11":
+            try:
+                self.windows = OpenWindows(owner.screen)
+            except (ImportError, ValueError, RuntimeError):
+                owner.emit("MABEL_APPS", state="switch-unavailable")
         self.index = subprocess.Popen(["/usr/bin/python3", "-IB", str(Path(__file__).resolve()), "--catalogue"],
             cwd=self.env["HOME"], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         os.set_blocking(self.index.stdout.fileno(), False)
@@ -145,6 +252,7 @@ class Apps:
             border-radius:26px;box-shadow:0 8px 17px rgba(0,4,12,.31),inset 0 1px rgba(255,255,255,.07);}
           #MabelApps label {color:#eef3fa;font:500 15px Cantarell,sans-serif;}
           #MabelApps #help {color:#b4c5d9;font-size:14px;padding:0 15px 18px;}
+          #MabelApps #switch {color:#b4c5d9;font-size:12px;}
           #MabelApps entry, #MabelApps entry:focus {
             background:transparent;color:#f9fbff;caret-color:#ffd884;border:0;
             border-radius:25px;font:21px Cantarell,sans-serif;padding:12px 22px;min-height:38px;
@@ -175,8 +283,9 @@ class Apps:
         box.set_size_request(width,-1)
         self.entry=gtk.Entry()
         self.entry.set_halign(gtk.Align.FILL)
-        self.entry.set_placeholder_text("Search apps")
-        self.entry.get_accessible().set_name("Search apps")
+        search = "Search apps and windows" if self.windows else "Search apps"
+        self.entry.set_placeholder_text(search)
+        self.entry.get_accessible().set_name(search)
         self.entry.set_max_length(120)
         self.entry.set_icon_from_icon_name(gtk.EntryIconPosition.PRIMARY,"system-search-symbolic")
         self.entry.set_icon_from_icon_name(gtk.EntryIconPosition.SECONDARY,"window-close-symbolic")
@@ -196,7 +305,7 @@ class Apps:
         self.list.set_no_show_all(True)
         box.pack_start(self.help,False,False,4)
         self.refresh()
-        w.connect("key-press-event",lambda _,e:self.navigate((gdk.keyval_name(e.keyval) or "").lower()))
+        w.connect("key-press-event",self.keypress)
         w.connect("delete-event",lambda *_:self.hide())
         # Focus can briefly leave during map. Keep the query owned until
         # explicit dismissal or launch so it cannot spill into another app.
@@ -210,9 +319,20 @@ class Apps:
         text=self.entry.get_text()
         for b in self.list.get_children():
             b.destroy()
-        self.results=matches(self.catalogue or [],text)[:self.limit] if text.strip() else []
+        catalogue = self.catalogue or []
+        running = self.windows.snapshot(catalogue) if self.windows and catalogue and text.strip() else {}
+        self.results = []
+        if text.strip():
+            for row in matches(catalogue, text, running):
+                targets = running.get(row[1], [])
+                if targets:
+                    self.launched.pop(row[1], None)
+                    targets = [w for w in targets if w.here] or targets[:1]
+                self.results.extend([*row, target] for target in targets or [None])
+        self.results = self.results[:self.limit]
         self.position=0
         for i,(name,key,icon,*_) in enumerate(self.results):
+            target = self.results[i][-1]
             b=gtk.Button()
             b.set_can_focus(False)
             b.set_tooltip_text(name)
@@ -229,29 +349,80 @@ class Apps:
                 img=gtk.Image.new_from_icon_name(icon,gtk.IconSize.LARGE_TOOLBAR)
                 img.set_pixel_size(72)
             box.pack_start(img,False,False,0)
-            label=gtk.Label(label=name,xalign=.5)
+            label=gtk.Label(label="Codex" if key=="chatgpt.desktop" else name,xalign=.5)
             label.set_max_width_chars(15)
             label.set_ellipsize(3)
             box.pack_start(label,True,True,0)
+            if target is not None:
+                detail = "Switch" if target.desk is None else f"Switch · Desk {target.desk}"
+                if not target.here:
+                    detail = "Other display"
+                elif len(running[key]) > 1 and target.title:
+                    detail = "Switch · " + " ".join(target.title.split())[:60]
+                hint = gtk.Label(label=detail)
+                hint.set_max_width_chars(19)
+                hint.set_ellipsize(3)
+                hint.set_name("switch")
+                box.pack_start(hint,False,False,0)
             b.add(box)
             b.connect("clicked",lambda _,index=i:self.choose(index))
             self.list.pack_start(b,False,False,0)
             b.show_all()
         self.list.set_visible(bool(self.results))
-        self.highlight()
         self.help.set_visible(bool(text.strip()) and not self.results)
         self.help.set_text("Loading…" if self.catalogue is None else "No matching app")
+        self.highlight()
 
     def highlight(self):
         for n,child in enumerate(self.list.get_children()):
             child.set_name("selected" if n==self.position else "result")
+        if self.results:
+            self.help.set_text("Shift + Enter to launch again")
+            self.help.set_visible(self.results[self.position][-1] is not None)
 
-    def choose(self,index=None):
+    def keypress(self, _widget, event):
+        key = (self.owner.gdk.keyval_name(event.keyval) or "").lower()
+        if key in ("return", "kp_enter") and event.state & self.owner.gdk.ModifierType.SHIFT_MASK:
+            self.choose(new=True)
+            return True
+        return self.navigate(key)
+
+    def choose(self,index=None,new=False):
         i=self.position if index is None else index
-        if not self.window or not self.results or not self.valid():
+        if not self.window or not 0 <= i < len(self.results) or not self.valid():
+            return False
+        key = self.results[i][1]
+        target = self.results[i][-1]
+        if self.windows and not new:
+            # Resolve again just before acting. A disappearing target must
+            # never silently turn a switch into a launch.
+            current = self.windows.snapshot(self.catalogue).get(key, [])
+            if target is not None:
+                target = next((w for w in current if w.identity==target.identity), None)
+                if target is None:
+                    self.refresh()
+                    self.owner.emit("MABEL_APPS", state="window-gone")
+                    return False
+            if current:
+                target = target or current[0]
+                if not target.here:
+                    self.help.set_text("Already open on another display")
+                    self.help.show()
+                    return False
+                stamp = self.windows.x11.x11_get_server_time(self.window.get_window())
+                self.hide()
+                switched = self.windows.activate(target.identity, stamp, self.valid)
+                self.owner.emit("MABEL_APPS", state="switched" if switched else "switch-failed")
+                return switched
+        if not new and time.monotonic() < self.launched.get(key, 0):
+            self.help.set_text("Already opening…")
+            self.help.show()
+            return False
+        if not self.valid():
             return False
         try:
-            self.child=launch(self.results[i][1],self.env)
+            self.child=launch(key,self.env)
+            self.launched[key] = time.monotonic() + 5
         except (OSError, ValueError):
             self.help.set_text("Couldn’t open that app")
             self.help.show()
@@ -263,6 +434,7 @@ class Apps:
     def hide(self):
         if self.window:
             w,self.window=self.window,None
+            self.results=[]
             self.owner.gtk.StyleContext.remove_provider_for_screen(w.get_screen(),self.style)
             w.destroy()
         return True
@@ -296,7 +468,9 @@ class Apps:
         if kind=="computer.press":
             key=str(cmd.get("key",cmd.get("character",""))).lower()
             if key in ("return","enter","kp_enter"):
-                return "submitted" if self.choose() else "rejected"
+                mods = cmd.get("modifiers", [])
+                again = isinstance(mods,list) and len(mods)==1 and str(mods[0]).lower()=="shift"
+                return "submitted" if self.choose(new=again) else "rejected"
             if self.navigate(key):
                 return "submitted"
         return None

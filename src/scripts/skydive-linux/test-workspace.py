@@ -9,6 +9,31 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 
+def windows(work):
+    """Real window manager on a private display, with disposable settings."""
+    run = work / "run"
+    run.mkdir(mode=0o700)
+    env = dict(PATH="/usr/bin:/bin", LANG="C.UTF-8", HOME=str(work), TMPDIR=str(work),
+               XDG_RUNTIME_DIR=str(run), XDG_SESSION_TYPE="x11", XDG_CURRENT_DESKTOP="GNOME",
+               NO_AT_BRIDGE="1", GSETTINGS_BACKEND="keyfile", LIBGL_ALWAYS_SOFTWARE="1",
+               __EGL_VENDOR_LIBRARY_FILENAMES="/usr/share/glvnd/egl_vendor.d/50_mesa.json")
+    return subprocess.run(["/usr/bin/xvfb-run", "-a", "-s", "-screen 0 1600x960x24 -nolisten tcp",
+        "/usr/bin/dbus-run-session", "--", "/bin/bash", "-eu", "-c", """
+        [[ $XAUTHORITY = "$HOME"/xvfb-run.*/Xauthority && $DISPLAY =~ ^:[0-9]+$ ]] || exit 99
+        gsettings set org.gnome.mutter dynamic-workspaces false
+        gsettings set org.gnome.desktop.wm.preferences num-workspaces 4
+        mutter --x11 --sm-disable &
+        wm=$!
+        trap 'kill "$wm" 2>/dev/null || true' EXIT
+        for i in {1..100}; do
+            if wmctrl -m 2>/dev/null | grep -qi mutter; then break; fi
+            sleep .05
+        done
+        wmctrl -m | grep -qi mutter
+        TEST_SWITCH_WINDOWS=1 python3 -IB "$1"
+        """, "mabel-windows", HERE / "test-mabel-apps.py"], env=env, timeout=45).returncode
+
+
 def composer(work, scene=False):
     electron = Path(os.environ.get("SKYDIVE_TEST_ELECTRON") or HERE.parents[2] / "node_modules/electron/dist/electron")
     if not electron.is_absolute() or not electron.is_file():
@@ -46,7 +71,7 @@ def composer(work, scene=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ram", action="store_true", help="use /dev/shm for short-lived media builds")
-    parser.add_argument("action", choices=("composer", "mabel", "video", "run"))
+    parser.add_argument("action", choices=("composer", "mabel", "windows", "video", "run"))
     parser.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if bool(args.args) != (args.action == "run"):
@@ -56,6 +81,8 @@ def main():
     parent = "/dev/shm" if args.ram else None
     with tempfile.TemporaryDirectory(prefix="skydive-test-", dir=parent) as folder:
         work = Path(folder).resolve()
+        if args.action == "windows":
+            return windows(work)
         if args.action in ("composer", "mabel"):
             return composer(work, scene=args.action == "mabel")
         if args.action == "video":

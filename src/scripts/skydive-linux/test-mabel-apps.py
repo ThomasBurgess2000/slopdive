@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import time
 
@@ -19,8 +20,12 @@ desktop=home/"apps/applications"
 desktop.mkdir(parents=True)
 env=dict(os.environ,XDG_DATA_HOME=str(home/"apps"),XDG_DATA_DIRS=str(home/"apps"))
 module["Apps"].__init__.__globals__["desktop_env"]=lambda:env
-for n in ("Test Calculator","Test Calendar"):
-    key=n.split()[-1].lower()
+switching = os.environ.get("TEST_SWITCH_WINDOWS") == "1"
+entries = {"calculator":"Test Calculator", "calendar":"Test Calendar"}
+if switching:
+    entries.update({"google-chrome":"Google Chrome", "chatgpt":"ChatGPT",
+                    "other":"Codex (Other)", "slopdive-preview":"Preview · Slopdive"})
+for key,n in entries.items():
     (desktop/(key+".desktop")).write_text(
         "[Desktop Entry]\nType=Application\nName="+n+"\nIcon=accessories-calculator\nExec=/usr/bin/touch "+str(home/key)+"\n")
 
@@ -43,7 +48,7 @@ def action(k,**kwargs):
     return apps.handle(dict(type="computer."+k,**kwargs))
 try:
     wait(lambda:apps.catalogue is not None)
-    assert len(apps.catalogue)==2
+    assert len(apps.catalogue)==len(entries)
     assert action("hotkey",name="copy") is None
     assert action("hotkey",name="spotlight")=="submitted"
     assert not apps.list.get_visible() and not apps.help.get_visible()
@@ -74,5 +79,82 @@ try:
     apps.entry.set_text("calendar")
     apps.list.get_children()[0].clicked()
     wait(lambda:(home/"calendar").exists())
+    apps.show()
+    apps.entry.set_text("calendar")
+    assert action("press",key="Enter")=="rejected"
+    assert apps.help.get_text()=="Already opening…"
+    apps.hide()
     print("PASS Apps search, keyboard, installed IDs only, cancellation, lost grant, Enter and click via gtk-launch")
+    if switching:
+        assert apps.windows is not None
+        screen=apps.windows.screen
+        child=subprocess.Popen([sys.executable,"-IB","-c", """
+import gi
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk
+windows=[]
+for label,group,instance in [
+    ("Browser","Google-chrome","google-chrome"),
+    ("Regular","Chatgpt","chatgpt (regular)"),
+    ("Preview","Chatgpt","chatgpt (.slopdive-preview/profile/electron)")]:
+    w=Gtk.Window(title=label)
+    w.set_wmclass(instance,group)
+    w.set_default_size(360,200)
+    w.show_all()
+    windows.append(w)
+Gtk.main()
+"""])
+        try:
+            def windows():
+                return {w.get_name():w for w in screen.get_windows() if w.get_pid()==child.pid}
+            wait(lambda:len(windows())==3)
+            targets=windows()
+            wait(lambda:screen.get_workspace_count()>=2)
+            browser=targets["Browser"]
+            second=screen.get_workspace(1)
+            browser.move_to_workspace(second)
+            wait(lambda:browser.get_workspace()==second)
+            def lookup(query,key,window):
+                assert action("hotkey",name="spotlight")=="submitted"
+                wait(lambda:apps.window.get_mapped())
+                assert action("text",text=query)=="submitted"
+                assert apps.results[0][1]==key+".desktop",apps.results[0][1]
+                assert apps.results[0][-1].identity==(window.get_xid(),child.pid)
+                assert apps.help.get_visible()
+            lookup("chrome","google-chrome",browser)
+            valid=False
+            assert action("press",key="Return")=="rejected"
+            valid=True
+            original_area=apps.windows.area
+            apps.windows.area=SimpleNamespace(x=3000,y=0,width=1200,height=960)
+            assert action("press",key="Return")=="rejected"
+            assert not (home/"google-chrome").exists()
+            apps.windows.area=original_area
+            assert action("press",key="Return")=="submitted"
+            wait(lambda:browser.is_active() and screen.get_active_workspace()==second)
+            assert events[-1][1]=="switched"
+            lookup("codex","chatgpt",targets["Regular"])
+            apps.list.get_children()[0].clicked()
+            wait(lambda:targets["Regular"].is_active())
+            targets["Preview"].minimize()
+            wait(lambda:targets["Preview"].is_minimized())
+            lookup("slopdive","slopdive-preview",targets["Preview"])
+            assert action("press",key="Enter")=="submitted"
+            wait(lambda:targets["Preview"].is_active())
+            assert not any((home/key).exists() for key in ["chatgpt","slopdive-preview","google-chrome","other"])
+            lookup("chrome","google-chrome",browser)
+            assert action("press",key="Enter",modifiers=["shift"])=="submitted"
+            wait(lambda:(home/"google-chrome").exists())
+            lookup("codex","chatgpt",targets["Regular"])
+            del browser, targets, second
+            child.terminate()
+            child.wait(timeout=3)
+            wait(lambda:not windows())
+            assert action("press",key="Enter")=="rejected"
+            assert not (home/"chatgpt").exists()
+            print("PASS real X11 focus, cross-workspace Chrome, regular Codex vs Preview, minimized restore, explicit launch and stale rejection")
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=3)
 finally:apps.close()

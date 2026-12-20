@@ -135,6 +135,7 @@ NAMES = {
     "option": "Alt_L", "alt": "Alt_L", "shift": "Shift_L", "capslock": "Caps_Lock",
 }
 SHORTCUTS = {"spotlight": ["Super_L"], "search": ["Super_L"], "app_switcher": ["Alt_L", "Tab"],
+             "cmd+tab": ["Alt_L", "Tab"], "command+tab": ["Alt_L", "Tab"],
              "mission_control": ["Super_L"], "show_desktop": ["Super_L", "d"],
              "copy": ["Control_L", "c"], "paste": ["Control_L", "v"], "cut": ["Control_L", "x"],
              "select_all": ["Control_L", "a"], "undo": ["Control_L", "z"], "redo": ["Control_L", "Shift_L", "z"]}
@@ -249,6 +250,8 @@ class Controls:
             key = cmd.get("key",cmd.get("character"))
             keys = cmd.get("modifiers",[])
             require(isinstance(keys,list))
+            if (str(key).lower()=="tab" and len(keys)==1 and str(keys[0]).lower() in ("cmd","command")):
+                keys=["alt"]
             self.chord([*keys,key])
         elif kind in ("computer.hold", "computer.release"):
             if "button" in cmd:

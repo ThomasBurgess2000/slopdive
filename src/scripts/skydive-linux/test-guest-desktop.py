@@ -66,6 +66,17 @@ class DesktopTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.apply("click",button="left")
 
+    def test_mac_switcher_keeps_ctrl_tab_for_browser_tabs(self):
+        for operation, args in [("hotkey", {"name":"cmd+tab"}),
+                                ("hotkey", {"name":"app_switcher"}),
+                                ("press", {"key":"Tab","modifiers":["command"]})]:
+            self.r.actions.clear()
+            self.apply(operation, **args)
+            self.assertEqual([s for _,s,p in self.r.actions if p], [0xffe9,0xff09])
+        self.r.actions.clear()
+        self.apply("press",key="Tab",modifiers=["ctrl"])
+        self.assertEqual([s for _,s,p in self.r.actions if p], [0xffe3,0xff09])
+
 
 if __name__ == "__main__":
     unittest.main()
