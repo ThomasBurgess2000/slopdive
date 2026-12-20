@@ -13,6 +13,7 @@ const { persistentPermitted, nativeDesktop } = require("./disposable.cjs");
 const workers=nativeDesktop && process.env.CONDUX_SKYDIVE_RELEASE ? require("./worker-paths.cjs") : null;
 
 const mabel = nativeDesktop && process.env.CONDUX_SKYDIVE_MABEL ? require("./mabel.cjs") : null;
+const community = nativeDesktop && process.env.CONDUX_SKYDIVE_CHANNEL === "preview" ? require("./community.cjs") : null;
 const descriptor = 9; // stdin/out/err followed by the six pinned directory descriptors
 const readiness = new Set(["missing-portal", "missing-media", "available"]);
 
@@ -238,6 +239,7 @@ function connect() {
       return;
     }
     if (stage === "DESKTOP_ERROR") {
+      active.interrupted = true;
       trace("desktop-error", details);
       return;
     }
@@ -293,7 +295,11 @@ function connect() {
       if (job.speech) signal.addEventListener("abort", () => job.speech.abort(), {once:true});
       const send = async command => (await call({op: "action", command})).result;
       return {
-        signal, trace, kind: "guest", nativeDesktop:!!nativeDesktop,
+        signal, kind: "guest", nativeDesktop:!!nativeDesktop,
+        trace(stage, details) {
+          community?.observe(job, stage, details);
+          trace(stage, details);
+        },
         async read(level,typed=false) {
           if (nativeDesktop && typed && !job.typed) {
             job.typed=true;
@@ -337,6 +343,7 @@ function connect() {
     },
     get state() { return status ?? "missing-portal"; },
     report(stage) {
+      if (stage === "text-submitted" && active?.typed) active.sentText = true;
       if (stage === "mic-live" && active?.selected) active.microphone = true;
       if (nativeDesktop) {
         if(observation.test(stage) || stage==="mic-error")trace(stage);
@@ -346,6 +353,11 @@ function connect() {
         trace(stage);
         socket.write("observe " + stage + "\n");
       }
+    },
+    stopTicket() {
+      const id = serial;
+      return community?.stopTicket(active,
+        () => !active && serial === id && !socket.destroyed);
     },
     get mabelActive() { return !!active?.home; },
     start(home) {

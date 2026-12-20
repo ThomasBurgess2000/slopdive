@@ -49,6 +49,8 @@ def composer(work, scene=False):
     if not node:
         raise SystemExit("The app restart test needs Node.js.")
     env["SKYDIVE_TEST_DIR"] = str(work)
+    if os.environ.get("COMPOSER_PREVIEW"):
+        env["COMPOSER_PREVIEW"] = os.environ["COMPOSER_PREVIEW"]
     commands = [[electron, HERE / "verify-composer.cjs"],
                 [node, HERE / "verify-app-restart.mjs", electron]]
     if scene:

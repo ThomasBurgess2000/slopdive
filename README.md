@@ -2,7 +2,9 @@
 
 **An unofficial port of Skydive to Codex for Linux**
 
-I hope they give us the real thing soon so I don't have to waste my tokens maintaining this.
+Tell Skydive what to do, watch it work on your Linux desktop and take over whenever you like. You can also type with the microphone off.
+
+I built Slopdive because I didn't want Linux users to be left behind. If it works for you, a ⭐ on [GitHub](https://github.com/gerrywastaken/slopdive) helps other Linux users find it.
 
 ## The easy way
 
@@ -85,9 +87,18 @@ overrides the saved value. Smoke tests keep diagnostics off.
 | Check | Current status |
 | --- | --- |
 | Desktop package | Codex 26.1215.40051 for Linux amd64. Setup verifies the 538 MB download and the original app, Node and both archives. |
-| Reference desktop | Ubuntu 24.04 with GNOME on X11 and PipeWire |
-| Other Linux desktops | Experimental KDE Plasma Wayland support requires XWayland. KDE may share all monitors together. See [display and video settings](packaging/README.md#display-and-video-settings). |
+| Desktop | GNOME on X11 with PipeWire is the reference setup. KDE Plasma on Wayland with XWayland is experimental. KDE may share all displays together. Check the [display and video settings](packaging/README.md#display-and-video-settings) before sharing. |
 | Installation | Use Python 3.11+, curl and dpkg-deb as your regular user. Allow at least 3 GiB free plus your separate profile. |
+
+### Which Linux desktops work?
+
+| Distribution | Desktop and session | What has been tested |
+| --- | --- | --- |
+| Ubuntu 24.04 | GNOME on X11 | Reference desktop. A live voice session entered text in Calculator. |
+| Ubuntu 26.04 | KDE Plasma 6.6.7 on Wayland with XWayland | [Thomas reported](https://github.com/gerrywastaken/slopdive/pull/5) a live voice session with three displays, fractional scaling and a rotated monitor on his development build. The merged safeguards still need a live Plasma test. |
+| Debian | GNOME on Wayland with XWayland | Screen sharing and desktop control in the development VM. The standalone preview does not yet support GNOME on Wayland. |
+
+Tried a different setup? [Share your results](https://github.com/gerrywastaken/slopdive/discussions/6) with your distribution, desktop, X11 or Wayland, and what happened when you tried voice, typing and Stop. A failed test is useful too. Leave out private details and raw logs.
 
 From a source checkout, run `python3 -IB scripts/compatibility.py` for a local summary. It does not contact a service or request any desktop or microphone access.
 
@@ -118,7 +129,11 @@ Only `prepare` fetches Codex. Later launches use the same private build even if 
 
 Quit the preview before running `./slopdive remove`. Removal moves its application copy to Trash. The private profile stays under `~/.slopdive-preview/profile`. Sign out before removing that profile if you no longer need it.
 
+After you stop a session with a desktop action and a visible reply, you may see a one-time invitation to visit Slopdive on GitHub. **Dismiss** closes it. **Open GitHub** opens the repository, where you can choose whether to star it.
+
 ## Develop or port it
+
+I hope they give us the real thing soon so I don't have to waste my tokens maintaining this.
 
 The repository contains the editable source, tests, package builder and compatibility notes. A source checkout and a packaged preview have different entry points. See [development and tests](docs/DEVELOPMENT.md), [architecture](docs/ARCHITECTURE.md) and [Linux porting](docs/PORTING.md).
 

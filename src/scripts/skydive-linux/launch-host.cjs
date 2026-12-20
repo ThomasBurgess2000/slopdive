@@ -114,6 +114,18 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
   const interactive = context.online && !context.observe && !context.diagnostic &&
     typeof context.createDesktopOffer === "function" && typeof getFetchWrapper === "function";
   const foreground = interactive ? () => owns() && primary() && origin.isFocused() : undefined;
+  const invite = nativeDesktop && interactive && process.env.CONDUX_SKYDIVE_CHANNEL === "preview"
+    ? require("./community.cjs").invitation(origin, foreground, url => require("electron").shell.openExternal(url))
+    : undefined;
+  function userStop() {
+    let ticket;
+    try {
+      if (invite && guard.view()?.session === "app-ready") ticket = context.chooser?.stopTicket();
+    } catch { /* The invitation must never block Stop. */ }
+    const stopping = guard.stop();
+    if (ticket) void invite.afterStop(stopping, ticket);
+    return stopping;
+  }
   const capture = interactive && voicePermitted() ?
     require("./browser-microphone.cjs").createBrowserCapture(origin, foreground,
       stage => context.chooser?.report?.("mic-" + stage)) : undefined;
@@ -123,7 +135,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
     interactive ? (stamp, text, signal) => require("./visible-label.cjs").verifyLabel(origin,
       () => owns() && primary() && guard.view()?.session === "app-ready", stamp, text, signal) : undefined,
     foreground, capture, capture ? intent => context.openDesktop(intent, () => {
-      if (!intent.aborted && owns()) void guard.stop().finally(() => guard.invalidate());
+      if (!intent.aborted && owns()) void userStop().finally(() => guard.invalidate());
     }) : undefined);
   const usage=nativeDesktop && capture ? require("./usage.cjs").monitor({
     getFetchWrapper,ledgers:context.usageLedgers??=new WeakMap(),
@@ -186,6 +198,8 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
       return active === true && !signal.aborted && owns() && primary() && origin.isFocused();
     } : undefined,
     audit: result => {
+      if (invite && result.phase === "text-send" && result.result === "submitted")
+        context.chooser?.report?.("text-submitted");
       if(nativeDesktop)context.chooser?.trace(result.phase==="availability"?"availability":"preflight",result);
       if (context.observe) last = result;
       if (interactive && result.phase === "launch" && result.visible)
@@ -234,6 +248,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
     context.portal.lost.removeEventListener("abort", invalidate);
     if (interactive) origin.removeListener("blur", blur);
     home?.dispose();
+    invite?.cancel();
     usage?.dispose();
     capture?.dispose();
     guard.dispose();
@@ -309,8 +324,8 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
       return guard.watch(epoch);
     }
     checkLaunch(revision) { return guard.checkLaunch(revision); }
-    startVoice() { return guard.startVoice(); }
-    startText() { return guard.startText(); }
+    startVoice() { invite?.cancel(); return guard.startVoice(); }
+    startText() { invite?.cancel(); return guard.startText(); }
     sendText(draft) { return guard.sendText(draft); }
     voiceProgress() { return guard.voiceProgress(); }
     view() {
@@ -328,7 +343,7 @@ function publish(context, origin, RpcTarget, app, connection, network, policy, o
     hideGeneratedField() { guard.hideGeneratedField(); }
     submit(revision, text) { return guard.submit(revision, text); }
     editLocal(editId, text) { return guard.editLocal(editId, text); }
-    stop() { return guard.stop(); }
+    stop() { return userStop(); }
     cancel() { guard.revoke(); }
   }
 

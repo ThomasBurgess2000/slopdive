@@ -39,3 +39,9 @@ On X11 with libwnck 3 installed, Mabel's app search offers open windows on the s
 ## Desktop completion coverage
 
 The Linux session reports ordinary input and display outcomes. The remaining specialised gaps are [click review and cancellation](https://github.com/gerrywastaken/slopdive/issues/1), [canvas listing](https://github.com/gerrywastaken/slopdive/issues/2) and [optional inspection](https://github.com/gerrywastaken/slopdive/issues/3). [Safety-event parity](https://github.com/gerrywastaken/slopdive/issues/4) is tracked separately. See the [command result notes](../src/scripts/skydive-linux/connection/README.md#native-desktop-completion-reports) for the tested boundary.
+
+## Optional invitation after Stop
+
+The [community invitation](../src/scripts/skydive-linux/community.cjs) runs only in Preview. Both Stop controls use the same check. A session needs screen capture, a live microphone or submitted text, and successful local completion reports for a desktop input and a displayed label. Those reports cannot prove the user's goal was met. A pointer move or annotation alone is insufficient.
+
+The card waits for Stop to finish, portal removal and the original window to regain focus. Starting another session cancels it. An empty file named `.slopdive-community-invited` inside the private profile prevents repeats across upgrades. No interaction history is saved. This works with debug logging off and leaves the service prompt and protocol unchanged. A trusted click opens a fixed project URL. The client makes no GitHub API requests.

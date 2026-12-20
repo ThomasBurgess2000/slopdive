@@ -59,7 +59,7 @@ export async function stageNative(target,plugin) {
     await writeFile(join(target,name+".mjs"),code);
   }
   for(const name of ["launch-host","launch-preflight","app-restart","browser-microphone","visible-label",
-    "window-consent","guest-consent","portal-permission","portal-adapter","desktop-runtime","native-trace","worker-paths","usage","mabel","mabel-home"]) {
+    "window-consent","guest-consent","portal-permission","portal-adapter","desktop-runtime","native-trace","worker-paths","usage","mabel","mabel-home","community"]) {
     const code=await readFile(join(src,name+".cjs"),"utf8");
     await writeFile(join(target,name+".cjs"),code
       .replaceAll('require("./disposable.cjs")','require("./desktop-runtime.cjs")')

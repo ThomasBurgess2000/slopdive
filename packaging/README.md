@@ -6,6 +6,8 @@ An unofficial, experimental desktop add-on for people who already have access to
 
 ## What happens
 
+After you stop a voice or text session that included a desktop action and a visible reply, Slopdive may invite you to visit the project once per preview profile. **Open GitHub** opens the repository in your browser. Dismissal works offline. Slopdive never stars the project for you.
+
 Setup downloads **Codex 26.1215.40051 for Linux amd64** directly from OpenAI. You do not need a preinstalled copy of Codex or Node. Setup verifies the package size and SHA-256 against the release pin before extraction, checks the package identity and original files, patches two archives privately and verifies the result. It never registers the package with the OS, runs package installation scripts, imports a login or changes your VPN. A failed download stops setup. It will never substitute another build.
 
 **Run only code you trust.** The app and helper programs run as your desktop user. The separate profile protects against accidental sharing of local state. The app can still reach other files your user can access. Direct changes to your desktop files and any account-side changes can still affect you. Use an empty test desktop, a separate OS user or a VM for a first test. Keep other apps and sensitive content closed.
@@ -90,6 +92,8 @@ overrides the saved value. Smoke tests keep diagnostics off.
 After quitting, `./slopdive remove` sends only this preview's application copy to desktop Trash. Its separate profile is retained in `~/.slopdive-preview/profile`. Sign out in the preview first if you do not plan to use it again. To dispose of the remaining preview data, use your file manager to trash that private preview directory after quitting. Do not remove your regular Codex files. System Codex updates do not change the preview. To update Slopdive, remove the old preview with its matching launcher before preparing a new kit.
 
 ## Porting and contributing
+
+[Share your Linux setup in Discussions](https://github.com/gerrywastaken/slopdive/discussions/6). Include your distro, desktop and session type, and what worked or failed. Please omit private information and raw logs.
 
 Use the full Git checkout to make changes. Read AGENTS.md there. Do not edit this checked archive in place. Rebuild it from your own clean commit using `pnpm run pack:preview`. Only share source patches or reviewed source kits, never the locally assembled desktop application or its profile.
 

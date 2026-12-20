@@ -169,7 +169,12 @@ test("the user surface is passive and host RPC never exposes the receiver", () =
   assert.doesNotMatch(rpc, /latestAttempt|\.evidence|orderedPairMatched|lastClose|closeAcknowledged/);
   assert.doesNotMatch(ui, /latestAttempt|\.evidence|orderedPairMatched|lastClose|closeAcknowledged/);
   assert.match(rpc, /guard\.submit\(revision, text\)/);
-  assert.match(rpc, /stop\(\) \{ return guard\.stop\(\); \}/);
+  assert.match(rpc, /stop\(\) \{ return userStop\(\); \}/);
+  // Both Stop controls still return the original drain. No ticket, UI
+  // callback or external URL handler ever crosses the RPC boundary.
+  assert.match(binding, /function userStop\(\) \{[^]*?const stopping = guard\.stop\(\);\s+if \(ticket\) void invite\.afterStop\(stopping, ticket\);\s+return stopping;/);
+  assert.match(binding, /void userStop\(\)\.finally\(\(\) => guard\.invalidate\(\)\)/);
+  assert.doesNotMatch(rpc, /stopTicket|openExternal|afterStop/);
   assert.match(rpc, /cancel\(\) \{ guard\.revoke\(\); \}/);
   assert.match(ui, /command === "stop"[\s\S]*?remove\(\);\s+try \{ await target\.stop\(\)/);
   assert.doesNotMatch(rpc, /\.message\(|\.answer\(|\.receipt\(|\.reserve\(|\.listen\(|\.prepare\(|\.grant\(|\.bind\(/);

@@ -186,6 +186,42 @@ async function run(){
   assert(await evaluate('fixture.stops===2 && !fixture.live && fixture.voice===0 && fixture.sent.length===2 && inside.querySelector(".write").hidden'));
   console.log("PASS typed setup before send, input during connection, no early queue, draft retry, shortcut reuse and cancellation");
   console.log("PASS isolated Electron composer, deliberate sends, collapse, shortcut, Stop and no voice launch");
+  // Inspect the closed shadow only in this private test window. The callback
+  // records a destination in memory and never invokes a browser or network.
+  const {invitation}=require("./community.cjs");
+  const isolated=code=>page.executeJavaScriptInIsolatedWorld(10338,[{code}],false);
+  await isolated(`{
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow=function(options) {
+      const root=attach.call(this,options);
+      if (this.hasAttribute("data-slopdive-invite")) window.card=root;
+      return root;
+    };
+    true;
+  }`);
+  const opened=[];
+  for (const mode of ["dark","light","synthetic"]) {
+    await evaluate('document.documentElement.style.colorScheme='+JSON.stringify(mode==="light"?"light":"dark"));
+    const profile=fs.mkdtempSync(join(process.env.HOME,"test-invite-"));
+    const ask=invitation(page,()=>page.isFocused(),url=>opened.push(url),profile);
+    const pending=ask.afterStop(Promise.resolve(),{current:()=>true,closed:Promise.resolve(true)});
+    await wait(150);
+    assert(await isolated('card.host.isConnected && !card.activeElement'));
+    if(process.env.COMPOSER_PREVIEW && mode!=="synthetic"){
+      const image=await page.capturePage({x:480,y:304,width:390,height:226});
+      fs.writeFileSync(join(process.env.COMPOSER_PREVIEW,"community-"+mode+".png"),image.toPNG());
+    }
+    if(mode==="synthetic")await isolated('card.querySelector("button").click()');
+    else {
+      const [x,y]=await isolated('(()=>{const r=card.querySelector("button:'+
+        (mode==="light"?"first-of-type":"last-of-type")+'").getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)]})()');
+      for(const type of ["mouseDown","mouseUp"])page.sendInputEvent({type,x,y,button:"left",clickCount:1});
+    }
+    await pending;
+    assert.equal(await isolated('card.host.isConnected'),false);
+    assert.deepEqual(opened,mode==="dark"?[]:["https://github.com/gerrywastaken/slopdive"]);
+  }
+  console.log("PASS isolated post-Stop invitation, dismissal, trusted link and synthetic rejection");
   win.destroy();
 }
 app.whenReady().then(run).then(()=>app.exit(0),err=>{console.error(err.stack);app.exit(1);});
