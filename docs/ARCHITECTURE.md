@@ -30,7 +30,9 @@ The detailed lab notes describe different points in the port's development. They
 
 One kit supports both layouts. Regular installs have the voice and typing buttons. The optional third button is a local development feature. The launcher reads `showMabelButton` from `$XDG_CONFIG_HOME/slopdive/config.json` (default `~/.config/slopdive/config.json`) before entering the private app profile. Only a JSON boolean set to true opts in. A missing or malformed file leaves the button hidden.
 
-The preview expects separately provisioned, trusted assets in `~/.slopdive-preview/mabel`, beside the profile and outside the replaceable app. A development slot uses its own `mabel` directory. The installer never downloads a voice pack, artwork or a model. The setting controls visibility, and the optional code is visible in the source. Starting a call still uses ordinary account and permission checks. Optional speech uses local Phonon and an offline Qwen GPU container. A greeting plays from local recordings when the scene opens. With detailed debugging enabled Mabel also saves reply text and playback timing in the private profile.
+The preview expects separately provisioned, trusted assets in `~/.slopdive-preview/mabel`, beside the profile and outside the replaceable app. A development slot uses its own `mabel` directory. The installer never downloads a voice pack, artwork or a model. The setting controls visibility, and the optional code is visible in the source. Starting a call still uses ordinary account and permission checks. Optional speech uses local Phonon and an offline Qwen GPU container. With detailed debugging enabled Mabel also saves reply text and playback timing in the private profile.
+
+Mabel plays a local greeting each time you open her from Codex while idle. Going back to Codex or starting a call cuts the greeting short. Switching between apps, returning during a call and pressing Stop all stay quiet.
 
 ## Desktop completion coverage
 

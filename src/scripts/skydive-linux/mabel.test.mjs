@@ -4,13 +4,13 @@ import {once} from "node:events";
 import {createInterface} from "node:readline";
 import {readFile,stat} from "node:fs/promises";
 import {spokenWords} from "./mabel-words.mjs";
-import {createServer} from "node:net";
+import {createConnection,createServer} from "node:net";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setImmediate as turn} from "node:timers/promises";
 import {enabled,caption,spans,apply,open} from "./mabel.cjs";
-import {queue,reportWriter,delivery} from "./mabel-host.mjs";
+import {queue,reportWriter,delivery,serveSpeech} from "./mabel-host.mjs";
 import {launchPlan,showMabelButton} from "./native-launch.mjs";
 import {mkdir,writeFile} from "node:fs/promises";
 
@@ -19,6 +19,47 @@ const fast={mode:"fast",text:"I can open Blender"}, ending={mode:"expressive",te
 const text="I can open Blender for ya. Screen only.";
 const signal=()=>new AbortController();
 const quiet=()=>{};
+
+test("the same host rotates greetings across visits and yields immediately to a live call", {timeout:5000},async t=>{
+  const folder=await mkdtemp(join(tmpdir(),"visits-"));
+  const voice={folder,greetings:[["One","first"],["Two","second"]]};
+  const played=[],started=Promise.withResolvers(),connected=Promise.withResolvers();
+  const host=await serveSpeech({voice,root:folder,log:quiet,report:quiet,
+    connect:()=>{connected.resolve();return {}},
+    output:async ([clip],signal)=>{
+      played.push(clip);
+      if(played.length===3){
+        started.resolve(signal);
+        await once(signal,"abort");
+      }
+    }});
+  t.after(async()=>{await host.close();await rm(folder,{recursive:true,force:true})});
+  const visit=async()=>{
+    const client=createConnection(host.path);
+    const done=once(client,"close");
+    client.resume();
+    client.write("greet\n");
+    await done;
+  };
+  await visit();
+  await visit();
+  assert.equal(played.length,2);
+  assert.notEqual(played[0],played[1]);
+  const greeting=visit();
+  const signal=await started.promise;
+  const session=createConnection(host.path);
+  session.write(JSON.stringify({start:true,job:1})+"\n");
+  await connected.promise;
+  assert(signal.aborted);
+  await greeting;
+  await visit();
+  assert.equal(played.length,3,"no greeting during an active call");
+  const closed=once(session,"close");
+  session.end();
+  await closed;
+  await visit();
+  assert.equal(played.length,4,"the next visit after Stop is eligible");
+});
 
 test("Mabel is opt-in for a supervised preview or development canary",()=>{
   const env={CONDUX_SKYDIVE_CHANNEL:"canary",CONDUX_SKYDIVE_MABEL:"/run/example/mabel-abc123/speech",

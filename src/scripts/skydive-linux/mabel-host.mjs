@@ -239,18 +239,22 @@ export async function supervise(profile,runtime,id,diagnostics,connect=engines,o
   // the selected helper from the verified build root in either layout.
   const script=join(dirname(dirname(runtime)),id,"runtime/resources/skydive-linux/mabel-speech.py");
   await access(script);
-  const dir=await mkdtemp(join(process.env.XDG_RUNTIME_DIR,"mabel-"));
-  const path=join(dir,"speech");
   const report=diagnostics?reportWriter(profile,id,log):()=>{};
+  return serveSpeech({voice,script,connect,output,log,report,root:process.env.XDG_RUNTIME_DIR});
+}
+
+export async function serveSpeech({voice,script,connect,output,log,report,root}) {
+  const dir=await mkdtemp(join(root,"mabel-"));
+  const path=join(dir,"speech");
   const sockets=new Set();
-  let active, greeting, greeted=false;
+  let active, cancelGreeting;
   const server=createServer(socket=>{
     sockets.add(socket);
     const control=new AbortController(), call=randomUUID();
     let send,job,reply=0,pending=0,speaking=false;
     const close=()=>{
       if(active===socket)active=undefined;
-      if(greeting===socket)greeting=undefined;
+      if(cancelGreeting===close)cancelGreeting=undefined;
       sockets.delete(socket);
       control.abort();
       socket.destroy();
@@ -265,8 +269,11 @@ export async function supervise(profile,runtime,id,diagnostics,connect=engines,o
       try{await output(...args)}finally{playing(false)}
     };
     async function hello(){
-      if(greeted||active||!voice.greetings.length)return close();
-      greeted=true;greeting=socket;
+      if(active || cancelGreeting===close || !voice.greetings.length)return close();
+      // Each visit owns a new socket. Retire any greeting still draining
+      // from the previous visit before handing playback to this one.
+      cancelGreeting?.();
+      cancelGreeting=close;
       const marker=join(voice.folder,"last-greeting");
       try{
         const last=await readFile(marker,"utf8").catch(()=>"");
@@ -284,8 +291,8 @@ export async function supervise(profile,runtime,id,diagnostics,connect=engines,o
       if(line==="greet"&&!send){void hello();return}
       const request=JSON.parse(line);
       if(!send){
-        if(active || greeting===socket || request?.start!==true || !Number.isSafeInteger(request.job))return close();
-        greeting?.destroy();
+        if(active || cancelGreeting===close || request?.start!==true || !Number.isSafeInteger(request.job))return close();
+        cancelGreeting?.();
         active=socket;job=request.job;
         send=queue(voice,connect(script,voice,control.signal,log),control.signal,log,present);
         return;

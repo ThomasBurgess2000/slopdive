@@ -154,7 +154,7 @@ async function install(files,initiallyOpen,showButton) {
     place(button);
     main.classList.toggle("away",live && !document.hasFocus());
     actor.hidden=!shown;
-    const state=open?(shown?"home":"away"):"codex";
+    const state=!open?"codex":!shown?"away":live||busy?"call":"home";
     if(where!==state){
       where=state;
       waiting?.(state);waiting=undefined;
@@ -238,11 +238,16 @@ function attach(origin, current, trace, initiallyOpen=process.env.CONDUX_MABEL_H
   const run=code=>origin.executeJavaScriptInIsolatedWorld(WORLD,[{code}],false);
   let mounted=false, where="codex", generation=0, endGreeting;
   const report=()=>trace?.("mabel-scene-unavailable");
+  function stopGreeting(){
+    if(!endGreeting)return;
+    endGreeting();
+    endGreeting=undefined;
+  }
   function dispose(){
     where="codex";
     if(!mounted)return;
     mounted=false;
-    endGreeting?.();endGreeting=undefined;
+    stopGreeting();
     generation++;
     if(!origin.isDestroyed())void run("globalThis.__mabelHome?.dispose()").catch(()=>{});
   }
@@ -253,13 +258,23 @@ function attach(origin, current, trace, initiallyOpen=process.env.CONDUX_MABEL_H
       if(!await run("("+install.toString()+")("+JSON.stringify(files)+","+initiallyOpen+","+showButton+")"))throw Error();
       while(generation===token && !origin.isDestroyed()){
         const value=await run("globalThis.__mabelHome?.wait("+JSON.stringify(where)+")");
-        if(generation!==token || !["home","away","codex"].includes(value))return;
+        if(generation!==token || !["home","call","away","codex"].includes(value))return;
+        const entered=where==="codex" && value==="home";
         where=value;
-        if(where==="home" && !endGreeting && current()){
-          endGreeting=require("./mabel.cjs").greet(on=>{
-            if(mounted && token===generation)void run("globalThis.__mabelHome?.voice("+on+")").catch(report);
+        // A greeting belongs to an explicit visit, never a refocus or the
+        // transition back to idle at the end of a call.
+        if(entered && current()){
+          const cancel=require("./mabel.cjs").greet(on=>{
+            if(mounted && token===generation && endGreeting===cancel){
+              if(!on)endGreeting=undefined;
+              void run("globalThis.__mabelHome?.voice("+on+")").catch(report);
+            }
           });
-        }else if(where==="codex")endGreeting?.();
+          endGreeting=cancel;
+        }else if(endGreeting && (where==="codex" || where==="call")){
+          stopGreeting();
+          void run("globalThis.__mabelHome?.voice(false)").catch(report);
+        }
       }
     }catch{if(generation===token){dispose();report()}}
   }
@@ -269,7 +284,7 @@ function attach(origin, current, trace, initiallyOpen=process.env.CONDUX_MABEL_H
       if(!mounted&&current()){mounted=true;void mount(++generation)}
     },
     get selected(){return mounted && where!=="codex"},
-    get visible(){return where==="home" && !origin.isDestroyed() && origin.isFocused()},
+    get visible(){return (where==="home" || where==="call") && !origin.isDestroyed() && origin.isFocused()},
     show(){
       if(!mounted || !current())return;
       const win=origin.getOwnerBrowserWindow?.();

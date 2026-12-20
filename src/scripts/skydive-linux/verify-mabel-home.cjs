@@ -11,6 +11,19 @@ const {attach}=require(join(source,"mabel-home.cjs"));
 const {installGate}=require(join(source,"browser-microphone.cjs"));
 app.disableHardwareAcceleration();
 async function verify(){
+  // Exercise the actual scene to player socket with synthetic local clips.
+  // No system audio, real voice assets, microphone or model is needed.
+  const {serveSpeech}=await import("./mabel-host.mjs");
+  const played=[];
+  const host=await serveSpeech({root:process.env.XDG_RUNTIME_DIR,
+    voice:{folder:process.env.HOME,greetings:[["first",1],["second",2]]},
+    connect:assert.fail,log:()=>{},report:()=>{},
+    output:async ([clip],signal)=>{
+      played.push({clip,signal});
+      if(played.length===2)await new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
+    }});
+  process.env.CONDUX_SKYDIVE_CHANNEL="preview";
+  process.env.CONDUX_SKYDIVE_MABEL=host.path;
   const {createLauncher,launcherLayout,draftFeedback,paintGeneratedStrip}=await import("./launcher-ui.mjs");
   const w=new BrowserWindow({width:1280,height:800,useContentSize:true,autoHideMenuBar:true,show:false,
     webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,backgroundThrottling:false}});
@@ -53,6 +66,16 @@ async function verify(){
   if(process.env.MABEL_PREVIEW)fs.writeFileSync(join(process.env.MABEL_PREVIEW,"Mabel-footer.png"),footer.toPNG());
   await click(initial[0]+32,initial[1]);
   await spin(()=>home.visible,"mount");
+  await spin(()=>played.length===1,"first greeting");
+  await click(67,42);
+  await spin(()=>!home.selected,"back to Codex");
+  await click(initial[0]+32,initial[1]);
+  await spin(()=>played.length===2,"greet again without restarting");
+  assert.notEqual(played[0].clip,played[1].clip);
+  await click(67,42);
+  await spin(()=>played[1].signal.aborted,"cancel unfinished greeting in Codex");
+  await click(initial[0]+32,initial[1]);
+  await spin(()=>played.length===3,"greet after cancellation");
   await wait(1850);
   await capture("Mabel-home");
   assert.deepEqual(reports,[]);
@@ -89,6 +112,7 @@ async function verify(){
   assert(stop[2]);await click(...stop);
   await spin(()=>ev("!fixture.live"),"stop");
   await wait(480);
+  assert.equal(played.length,3,"no extra greetings on refocus, live return or Stop");
   const talk=await button();
   await click(talk[0]-62,talk[1]);
   assert(await ev("fixture.typed && fixture.live"));
@@ -103,6 +127,7 @@ async function verify(){
   const direct=attach(p,()=>true,s=>reports.push(s),true,false);
   direct.update(true);
   await spin(()=>direct.visible,"dedicated Mabel launch");
+  await spin(()=>played.length===4,"dedicated greeting");
   await click(67,42);
   await spin(()=>!direct.selected,"entry without footer opt-in");
   assert.equal(await ev('getComputedStyle(document.querySelector("body [data-skydive-anchor]")).marginRight'),"0px");
@@ -112,6 +137,8 @@ async function verify(){
   await click(normalX+32,normalY);
   assert(!direct.selected,"the disabled third button must not open Mabel");
   direct.dispose();
+  await host.close();
+  console.log("PASS idle re-entry, clip rotation, cancellation and quiet live return");
   console.log("PASS home artwork, trusted voice gesture, focus handoff, Codex, Stop, typing and teardown");
   w.destroy();
 }
