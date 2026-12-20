@@ -1,5 +1,6 @@
 // Main process only. Own one permission-bound Linux WebRTC child. Control and
 // application messages travel on an anonymous private pipe, never stdout.
+import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { join,dirname } from "node:path";
@@ -35,6 +36,8 @@ export function editorKey(name) {
 
 export class NativePeer {
   #child;
+  #frameFd;
+  #frameBytes = 640 * 360 * 3 / 2;
   #pipe;
   #audio;
   #mic = "idle";
@@ -63,10 +66,16 @@ export class NativePeer {
     const selected=process.env.CONDUX_SKYDIVE_RELEASE && process.type==="browser" ?
       createRequire(import.meta.url)("../worker-paths.cjs").worker() : null;
     const script=selected ? join(selected.dir,"connection/linux-rtc.py") : helper;
+    if (selected && process.env.SLOPDIVE_SIZE) {
+      const workers = createRequire(import.meta.url)("../worker-paths.cjs");
+      this.#frameFd = workers.frameSlot();
+      this.#frameBytes = workers.frameBytes;
+    }
     this.#child = spawn("/usr/bin/python3", ["-IB", script], {
-      stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+      stdio: ["ignore", "ignore", "ignore", "pipe", "pipe", this.#frameFd ?? "ignore"],
       env: {
         ...(process.env.CONDUX_SKYDIVE_DEBUG==="1" ? { CONDUX_SKYDIVE_DEBUG: "1" } : {}),
+        SLOPDIVE_SIZE: this.#frameFd === undefined ? undefined : process.env.SLOPDIVE_SIZE,
         PATH: "/usr/bin:/bin", LANG: "C.UTF-8",
         GST_REGISTRY: selected ? join(process.env.HOME,".cache","skydive-rtc-"+selected.id+".bin") : "/dev/null",
         ...(selected ? {LD_LIBRARY_PATH:join(dirname(script),"ice")} : {}),
@@ -81,6 +90,10 @@ export class NativePeer {
     this.#child.once("close", (code,signal) => {
       diagnostic?.trace("peer-exit",{code,signal,ok:code===0 && this.#stopped && this.#closing && !this.#failure});
       this.#exited = true;
+      if (this.#frameFd !== undefined) {
+        fs.closeSync(this.#frameFd);
+        this.#frameFd = undefined;
+      }
       clearTimeout(this.#kill);
       this.#signal.removeEventListener("abort", this.#abort);
       if (code !== 0 || !this.#stopped || !this.#closing) this.#fail("child-exit");
@@ -202,6 +215,7 @@ export class NativePeer {
     const { width, height } = result;
     if (![width, height].every(n => Number.isSafeInteger(n) && n > 0))
       throw Error("Missing generated screen dimensions");
+    diagnostic?.trace("video-format",{width,height});
     return { audio: result.audio, video: result.video, media: result.media, width, height };
   }
 
@@ -337,11 +351,19 @@ export class NativePeer {
 
   async presentCalculatorFrame(pixels, notify, acquired) {
     const liveFrame = (this.#mic === "open" || this.#mic === "display") &&
-      acquired !== undefined && pixels?.byteLength === 640 * 360 * 3 / 2;
+      acquired !== undefined && pixels?.byteLength === this.#frameBytes;
     if (this.#pending.has("trial-image") || (!liveFrame && pixels?.byteLength !== 640 * 360) ||
         typeof notify !== "function" || (acquired !== undefined &&
           (typeof acquired !== "bigint" || acquired <= 0n || acquired >= 1n << 63n))) return false;
     this.#capture = { generation: undefined, notify };
+    if (liveFrame && this.#frameFd !== undefined) {
+      if (this.#closing || this.#signal.aborted || !(pixels instanceof Uint8Array) ||
+          !(pixels.buffer instanceof ArrayBuffer) ||
+          fs.writeSync(this.#frameFd, pixels, 0, pixels.length, 0) !== pixels.length) return false;
+      const result = await this.#request({ op:"trial-image", length:pixels.length,
+        capturedNs:acquired.toString(10) }, "trial-image");
+      return result.accepted === true && !this.#closing && !this.#signal.aborted;
+    }
     return this.#trial("trial-image", pixels, acquired);
   }
 

@@ -26,6 +26,9 @@ for api in ("Gst", "GstAudio", "GstRtp", "GstSdp", "GstVideo", "GstWebRTC"):
 from gi.repository import GLib, Gst, GstAudio, GstRtp, GstSdp, GstVideo, GstWebRTC
 
 LIMIT = 1 << 20
+NATIVE = bool(os.getenv("SLOPDIVE_SIZE"))
+VIDEO_LIMIT = 24 * LIMIT if NATIVE else LIMIT
+WIDTH, HEIGHT = map(int, os.getenv("SLOPDIVE_SIZE", "640x360").split("x"))
 VIDEO_RTP_MTU = 1200  # Upstream WebRTC kVideoMtu, before SRTP and transport headers.
 ChallengeSource = runpy.run_path(str(Path(__file__).with_name("challenge.py")))["ChallengeSource"]
 
@@ -71,7 +74,7 @@ def picture_stamp(access_unit):
     # Read-only local encoder observation. Accept only the form proven
     # by verify-mac.py, never infer a reference from an RTP clock, PTS,
     # encoder identification string, or an incoming command.
-    if not access_unit or len(access_unit) > LIMIT:
+    if not access_unit or len(access_unit) > VIDEO_LIMIT:
         return None
     stamp = None
     for found in re.finditer(b"\x00\x00\x01\x06", access_unit):
@@ -292,7 +295,7 @@ class CalculatorTiming:
                 if stream == "avc":
                     codec = fmt.get_value("codec_data")
                     check(codec and codec.get_size() >= 5 and codec.extract_dup(4, 1)[0] & 3 == 3)
-            check(0 < buffer.get_size() < LIMIT - 80)
+            check(0 < buffer.get_size() < VIDEO_LIMIT - 80)
             image = buffer.extract_dup(0, buffer.get_size())
             # Verify that the local encoder has not supplied an independent
             # reference already. Keep the negotiated framing unchanged.
@@ -363,7 +366,7 @@ def observe_access_unit(pad, info, notify, timing=None):
     if segment is not None and buf is not None and buf.pts != Gst.CLOCK_TIME_NONE:
         pts = segment.parse_segment().to_running_time(Gst.Format.TIME, buf.pts)
         size = buf.get_size()
-        if pts != Gst.CLOCK_TIME_NONE and 0 < size <= LIMIT:
+        if pts != Gst.CLOCK_TIME_NONE and 0 < size <= VIDEO_LIMIT:
             image = buf.extract_dup(0, size)
             stamp = picture_stamp(image)
             if timing is not None and not timing.confirm(pts, stamp, image):
@@ -524,9 +527,19 @@ class AudioSender:
 def configure_connectivity(rtc):
     """Use libnice's own periodic request/reply checks on older GStreamer too."""
     engine = rtc.get_property("ice-agent")
-    # Some 1.24 introspection builds hand out the bin's sole reference.
+    # Some introspection builds hand out the bin's sole reference.
+    # PyGObject 3.56 makes _ref() a no-op. Retain the borrowed object
+    # for the Python wrapper so its finalizer cannot free the bin's copy.
     if engine.__grefcount__ == 1:
-        engine._ref()
+        import ctypes
+        pointer = ctypes.pythonapi.PyCapsule_GetPointer
+        pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
+        pointer.restype = ctypes.c_void_p
+        retain = ctypes.CDLL("libgobject-2.0.so.0").g_object_ref
+        retain.argtypes = [ctypes.c_void_p]
+        retain.restype = ctypes.c_void_p
+        retain(pointer(engine.__gpointer__, None))
+        check(engine.__grefcount__ >= 2)
     agent = engine.get_property("agent")
     # Preserve any consent policy selected by GStreamer at construction.
     # Older builds default to indications, which do not solicit a response.
@@ -565,13 +578,13 @@ def source_pipeline(audio, video, *, local_only=False):
         audio/x-raw,rate=48000,channels=1,format=S16LE !
         appsink name=voice_check emit-signals=true sync=false async=false enable-last-sample=false
         appsrc name=screen_source is-live=true format=time
-        caps=video/x-raw,format=I420,width=640,height=360,framerate=10/1 !
-        x264enc name=screen_encoder tune=zerolatency key-int-max=10 speed-preset=ultrafast aud=false !
+        caps=video/x-raw,format=I420,width={WIDTH},height={HEIGHT},framerate=10/1 !
+        x264enc name=screen_encoder bitrate={min(24000, max(2048, WIDTH * HEIGHT // 320))} tune=zerolatency key-int-max=10 speed-preset=ultrafast aud=false !
         video/x-h264,profile=constrained-baseline ! identity name=video !
         rtph264pay pt={video} mtu={VIDEO_RTP_MTU} config-interval=0 !
         application/x-rtp,media=video,encoding-name=H264,payload={video},clock-rate=90000 !
         tee name=screen_rtp !
-        queue max-size-buffers=0 max-size-bytes=1048576 max-size-time=250000000 leaky=downstream !
+        queue max-size-buffers=0 max-size-bytes={VIDEO_LIMIT} max-size-time=250000000 leaky=downstream !
         valve name=screen_gate ! {target}
         screen_rtp. ! queue ! rtph264depay ! h264parse name=screen_h264 !
         video/x-h264,stream-format=byte-stream,alignment=au ! avdec_h264 max-threads=1 !
@@ -1198,12 +1211,18 @@ class Peer:
             emit("stream-stop")
         elif op in ("trial-image", "trial-clip"):
             timed = op == "trial-image" and "capturedNs" in cmd
-            expected = {"op", "bytes", "capturedNs"} if timed else {"op", "bytes"}
+            shared = timed and NATIVE
+            expected = {"op", "length" if shared else "bytes", "capturedNs"} if timed else {"op", "bytes"}
             if (cmd.keys() != expected or not self.applied or self.isolated or self.closing or
                     self.channel.get_property("ready-state") != GstWebRTC.WebRTCDataChannelState.OPEN):
                 emit(op, accepted=False)
                 return
-            raw = base64.b64decode(cmd["bytes"], validate=True)
+            if shared:
+                check(cmd["length"] == WIDTH * HEIGHT * 3 // 2)
+                raw = os.pread(5, cmd["length"], 0)
+                check(len(raw) == cmd["length"])
+            else:
+                raw = base64.b64decode(cmd["bytes"], validate=True)
             if op == "trial-image":
                 if timed:
                     check(type(cmd["capturedNs"]) is str and re.fullmatch(r"[1-9][0-9]{0,18}", cmd["capturedNs"]))

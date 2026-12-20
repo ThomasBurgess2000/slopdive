@@ -1,5 +1,6 @@
 """Generated A/V source and private post-codec checks. No challenge is persisted."""
 import hmac
+import os
 from collections import deque
 from pathlib import Path
 import runpy
@@ -11,6 +12,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 WIDTH, HEIGHT, RATE, FPS = 640, 360, 48_000, 10
+if os.getenv("SLOPDIVE_SIZE"):
+    WIDTH, HEIGHT = map(int, os.environ["SLOPDIVE_SIZE"].split("x"))
 SECONDS = 6
 TICK_NS = 10_000_000
 BLOCK = RATE // 100

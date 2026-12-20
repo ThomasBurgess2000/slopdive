@@ -105,8 +105,13 @@ def main(command):
         if command == 'check':
             own_root(False)
             print('Media preflight passed. No downloads or sign-in.')
-            if not os.getenv('DISPLAY') or os.getenv('XDG_SESSION_TYPE') != 'x11':
-                print('Use GNOME on X11 for the live test.')
+            if os.getenv('XDG_SESSION_TYPE') == 'wayland':
+                if os.getenv('XDG_CURRENT_DESKTOP') == 'KDE' and os.getenv('DISPLAY'):
+                    print('Experimental KDE Wayland mode requires XWayland and KScreen.')
+                else:
+                    print('Use X11 or KDE Wayland with XWayland.')
+            elif not os.getenv('DISPLAY'):
+                print('Use a graphical desktop session.')
             if shutil.disk_usage(ROOT.parent).free < 3 * 1024**3:
                 print('Preparation needs 3 GiB free in your home directory.')
             return

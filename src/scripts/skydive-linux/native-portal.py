@@ -1,4 +1,4 @@
-"""Native GNOME desktop. One inherited pipe, one portal-selected display.
+"""Native desktop. One approved portal stream, including a combined Plasma workspace.
 
 Start's response from the pinned portal owner is the only source of a grant.
 No automatic acceptance, accessibility-tree polling or guest bus is involved.
@@ -15,6 +15,62 @@ PORTAL = "org.freedesktop.portal.Desktop"
 
 def emit(stage, **data):
     print(json.dumps([stage, data], separators=(",", ":")), flush=True)
+
+
+class AmbiguousMonitor(RuntimeError):
+    pass
+
+
+def selected_connector(outputs, position):
+    # KWin reports logical positions. XWayland can scale the entire layout.
+    enabled = [output for output in outputs if output.get("enabled") and output.get("connected")]
+    matches = [output["name"] for output in enabled
+               if (output["pos"]["x"], output["pos"]["y"]) == tuple(position or ())]
+    if not position and len(enabled) == 1:
+        return enabled[0]["name"]
+    if len(matches) != 1:
+        raise AmbiguousMonitor("Cannot identify selected KDE display")
+    return matches[0]
+
+
+def workspace_size(outputs):
+    active = [o for o in outputs if o.get("connected") and o.get("enabled")]
+    if not active:
+        raise AmbiguousMonitor("No active KDE displays")
+    def extent(axis, dimension):
+        start = min(o["pos"][axis] for o in active)
+        end = max(o["pos"][axis] + round(o["size"][dimension] / o["scale"]) for o in active)
+        return end - start
+    return extent("x", "width"), extent("y", "height")
+
+
+def workspace_stream(outputs, stream):
+    if stream.get("position") is not None:
+        return False
+    size = stream.get("logical_size") or stream.get("size") or ()
+    expected = workspace_size(outputs)
+    return len(size) == 2 and all(abs(a-b) <= 1 for a, b in zip(size, expected))
+
+
+def kde_layout(display, stream):
+    import subprocess
+    layout = subprocess.check_output(["/usr/bin/kscreen-doctor", "-j"], timeout=4,
+                                     env=dict(os.environ, QT_QPA_PLATFORM="wayland", QT_ACCESSIBILITY="0"))
+    outputs = json.loads(layout)["outputs"]
+    monitors = [display.get_monitor(i) for i in range(display.get_n_monitors())]
+    # Plasma returns one positionless stream spanning the entire workspace
+    # for a combined RemoteDesktop grant on a multi-output session.
+    if len(monitors) > 1 and workspace_stream(outputs, stream):
+        primary = display.get_primary_monitor() or monitors[0]
+        geometry = monitors[0].get_geometry()
+        for monitor in monitors[1:]:
+            geometry = geometry.union(monitor.get_geometry())
+        return primary, geometry, monitors
+    connector = selected_connector(outputs, stream.get("position"))
+    matches = [monitor for monitor in monitors if monitor.get_model() == connector]
+    if len(matches) != 1:
+        raise AmbiguousMonitor("Cannot locate XWayland controls")
+    return matches[0], matches[0].get_geometry(), matches
 
 
 def share(address):
@@ -51,9 +107,15 @@ def share(address):
             from gi.repository import Gdk, Gtk
             display = Gdk.Display.get_default()
             position = request.stream[1].get("position")
-            monitor = (display.get_monitor_at_point(*position) if position else
-                       display.get_primary_monitor() or display.get_monitor(0))
-            self.geometry = monitor.get_geometry()
+            if os.getenv("XDG_SESSION_TYPE") == "wayland" and os.getenv("XDG_CURRENT_DESKTOP") == "KDE":
+                monitor, self.geometry, self.monitors = kde_layout(display, request.stream[1])
+                for output in self.monitors:
+                    output.connect("notify::geometry", lambda *_: setattr(request, "session_closed", True))
+                display.connect("monitor-added", lambda *_: setattr(request, "session_closed", True))
+            else:
+                monitor = (display.get_monitor_at_point(*position) if position else
+                           display.get_primary_monitor() or display.get_monitor(0))
+                self.geometry = monitor.get_geometry()
             self.workarea = monitor.get_workarea()
             display.connect("monitor-removed", lambda *_: setattr(request, "session_closed", True))
             self.build(Gtk, Gdk, post)

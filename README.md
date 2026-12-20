@@ -67,7 +67,7 @@ overrides the saved value. Smoke tests keep diagnostics off.
 | --- | --- |
 | Desktop package | Codex 26.1215.40051 for Linux amd64. Setup verifies the 538 MB download and the original app, Node and both archives. |
 | Reference desktop | Ubuntu 24.04 with GNOME on X11 and PipeWire |
-| Other Linux desktops | A Debian development VM used Wayland with XWayland for its controls. The downloadable preview still requires an X11 session. Other desktops and package layouts need testing. |
+| Other Linux desktops | Experimental KDE Plasma Wayland support requires XWayland. KDE may share all monitors together. See [display and video settings](packaging/README.md#display-and-video-settings). |
 | Installation | Use Python 3.11+, curl and dpkg-deb as your regular user. Allow at least 3 GiB free plus your separate profile. |
 
 From a source checkout, run `python3 -IB scripts/compatibility.py` for a local summary. It does not contact a service or request any desktop or microphone access.

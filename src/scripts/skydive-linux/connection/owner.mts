@@ -8,7 +8,7 @@ import type { InitialMessages } from "./outgoing.mts";
 import { CloseDrain } from "./close.mts";
 import type { CloseObservation } from "./close.mts";
 import type { ChannelPlan, SurfaceEdit } from "./native-peer.mjs";
-import { calculatorInput } from "./decoder.mts";
+import { calculatorInput, syntheticFrame } from "./decoder.mts";
 import type { GuestDisplay, Answer, CalculatorButton, CalculatorFrame, CalculatorInput, Receipt, Unavailable } from "./decoder.mts";
 export type { CalculatorFrame } from "./decoder.mts";
 import type { Presentation } from "./receiver.mts";
@@ -715,7 +715,7 @@ class Reservation implements NativeReservation {
       attached = true;
     };
     const publish = async (pixels: Uint8Array, capturedNs: bigint) => {
-      if (!attached || !active() || pixels.length !== 640 * 360 * 3 / 2 || typeof capturedNs !== "bigint" ||
+      if (!attached || !active() || pixels.length !== syntheticFrame.width * syntheticFrame.height * 3 / 2 || typeof capturedNs !== "bigint" ||
           capturedNs <= last || capturedNs > monotonicNs()) return false;
       last = capturedNs;
       let confirm!: (ok: boolean) => void;
