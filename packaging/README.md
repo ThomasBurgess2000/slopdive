@@ -83,6 +83,10 @@ After quitting, `./slopdive remove` sends only this preview's application copy t
 
 Use the full Git checkout to make changes. Read AGENTS.md there. Do not edit this checked archive in place. Rebuild it from your own clean commit using `pnpm run pack:preview`. Only share source patches or reviewed source kits, never the locally assembled desktop application or its profile.
 
+## Credits
+
+In [PR #5](https://github.com/gerrywastaken/slopdive/pull/5), [Thomas Burgess](https://github.com/ThomasBurgess2000) added experimental KDE Plasma support on Wayland, multi-monitor layouts and higher video resolutions, including ultrawide presets.
+
 ## Provenance
 
 Built from Skydive Linux commit @@SOURCE_COMMIT@@. The kit is a review candidate. It contains the Linux helper source, local packaging scripts and compatibility information. It contains no ChatGPT app archive, macOS app, VM, account profile, login tokens, recordings or bundled system libraries. No live service trial of this distribution is claimed.

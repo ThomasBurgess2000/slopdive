@@ -109,6 +109,10 @@ If your desktop needs a port, give Codex this prompt.
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) to send a change back. See [security and privacy](SECURITY.md) before sharing diagnostic information.
 
+## Credits
+
+In [PR #5](https://github.com/gerrywastaken/slopdive/pull/5), [Thomas Burgess](https://github.com/ThomasBurgess2000) added experimental KDE Plasma support on Wayland, multi-monitor layouts and higher video resolutions, including ultrawide presets.
+
 ## License
 
 Original project code is available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY.md) for upstream software, reference material and compatibility identifiers.
