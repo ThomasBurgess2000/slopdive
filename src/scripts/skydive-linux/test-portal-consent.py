@@ -1,13 +1,77 @@
 """Check denial cases without a bus connection, monitor, choice or grant."""
 from pathlib import Path
+import json
 import runpy
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from gi.repository import GLib
+import gi
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib
 
 provider = runpy.run_path(str(Path(__file__).with_name("portal-consent.py")))
 selects_monitor = provider["monitor_selected"]
+native = runpy.run_path(str(Path(__file__).with_name("native-portal.py")))
+
+
+class PlasmaLayout(unittest.TestCase):
+    def setUp(self):
+        self.outputs = [
+            dict(name=name, enabled=True, connected=True, pos=dict(x=x, y=0),
+                 size=dict(width=1920, height=1080), scale=1)
+            for name, x in [("DP-1", 0), ("DP-2", 1920)]]
+        self.monitors = [self.monitor("DP-1", 0, 0), self.monitor("DP-2", 1920, 0)]
+
+    @staticmethod
+    def monitor(name, x, y, w=1920, h=1080):
+        area = Gdk.Rectangle()
+        area.x, area.y, area.width, area.height = x, y, w, h
+        return SimpleNamespace(get_geometry=lambda: area, get_model=lambda: name)
+
+    def layout(self, **stream):
+        display = SimpleNamespace(get_n_monitors=lambda: len(self.monitors),
+                                  get_monitor=self.monitors.__getitem__,
+                                  get_primary_monitor=lambda: self.monitors[0])
+        with patch("subprocess.check_output", return_value=json.dumps(dict(outputs=self.outputs))):
+            return native["kde_layout"](display, stream)
+
+    def test_correct_combined_and_single(self):
+        primary, geometry, group = self.layout(size=(3840, 1080))
+        self.assertEqual((primary, geometry.width, len(group)), (self.monitors[0], 3840, 2))
+        selected, _, group = self.layout(position=(1920, 0), size=(1920, 1080))
+        self.assertEqual(group, [self.monitors[1]])
+        self.assertIs(selected, self.monitors[1])
+
+    def test_origin_does_not_establish_scope(self):
+        for size in [(3840, 1080), (900, 900), (1920, -1), (1920, 1080.0), None]:
+            with self.subTest(size=size), self.assertRaises(native["AmbiguousMonitor"]):
+                self.layout(position=(0, 0), size=size)
+        self.monitors.pop()
+        self.outputs.pop()
+        self.assertEqual(len(self.layout(size=(1920, 1080))[2]), 1)
+        for size in [(900, 900), None]:
+            with self.assertRaises(native["AmbiguousMonitor"]):
+                self.layout(size=size)
+
+    def test_mismatched_monitors_or_layout(self):
+        for other in [self.monitor("DP-2", 0, 1080), self.monitor("DP-2", 1900, 0),
+                      self.monitor("DP-1", 1920, 0)]:
+            self.monitors[1] = other
+            with self.assertRaises(native["AmbiguousMonitor"]):
+                self.layout(size=(3840, 1080))
+        self.outputs.pop()
+        with self.assertRaises(native["AmbiguousMonitor"]):
+            self.layout(size=(1920, 1080))
+
+    def test_fractional_scale_rotation_gap_and_xwayland_translation(self):
+        self.outputs[1].update(size=dict(width=1620, height=2880), scale=1.5,
+                               pos=dict(x=2000, y=-420))
+        self.monitors = [self.monitor("XWAYLAND0", 0, 525, 2400, 1350),
+                         self.monitor("XWAYLAND1", 2500, 0, 1350, 2400)]
+        _, geometry, group = self.layout(logical_size=(3080, 1920))
+        self.assertEqual((geometry.width, geometry.height, len(group)), (3850, 2400, 2))
 
 
 class RejectSelection(unittest.TestCase):

@@ -4,6 +4,7 @@ Start's response from the pinned portal owner is the only source of a grant.
 No automatic acceptance, accessibility-tree polling or guest bus is involved.
 """
 import json
+import math
 import os
 from pathlib import Path
 import runpy
@@ -24,53 +25,119 @@ class AmbiguousMonitor(RuntimeError):
 def selected_connector(outputs, position):
     # KWin reports logical positions. XWayland can scale the entire layout.
     enabled = [output for output in outputs if output.get("enabled") and output.get("connected")]
+    if position is not None and (not isinstance(position, (list, tuple)) or len(position) != 2 or
+                                 any(type(v) is not int for v in position)):
+        raise AmbiguousMonitor("Invalid KDE position")
     matches = [output["name"] for output in enabled
                if (output["pos"]["x"], output["pos"]["y"]) == tuple(position or ())]
-    if not position and len(enabled) == 1:
+    if position is None and len(enabled) == 1:
         return enabled[0]["name"]
     if len(matches) != 1:
         raise AmbiguousMonitor("Cannot identify selected KDE display")
     return matches[0]
 
 
+def logical_rect(output):
+    scale = output["scale"]
+    x, y = output["pos"]["x"], output["pos"]["y"]
+    width, height = output["size"]["width"], output["size"]["height"]
+    if (type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0 or
+            any(type(v) is not int for v in (x, y, width, height)) or min(width, height) <= 0):
+        raise AmbiguousMonitor("Invalid KDE geometry")
+    w, h = round(width / scale), round(height / scale)
+    if min(w, h) <= 0:
+        raise AmbiguousMonitor("Empty KDE display")
+    return x, y, w, h
+
+
+def bounds(rects):
+    x0 = min(x for x, _, _, _ in rects)
+    y0 = min(y for _, y, _, _ in rects)
+    return (x0, y0, max(x + w for x, _, w, _ in rects) - x0,
+            max(y + h for _, y, _, h in rects) - y0)
+
+
 def workspace_size(outputs):
     active = [o for o in outputs if o.get("connected") and o.get("enabled")]
     if not active:
         raise AmbiguousMonitor("No active KDE displays")
-    def extent(axis, dimension):
-        start = min(o["pos"][axis] for o in active)
-        end = max(o["pos"][axis] + round(o["size"][dimension] / o["scale"]) for o in active)
-        return end - start
-    return extent("x", "width"), extent("y", "height")
+    return bounds([logical_rect(o) for o in active])[2:]
+
+
+def matches_size(stream, expected):
+    # Pointer coordinates use this same logical size in guest-desktop.
+    # An origin alone cannot distinguish a single display from a desktop.
+    size = stream.get("logical_size", stream.get("size"))
+    return (isinstance(size, (list, tuple)) and len(size) == 2 and
+            all(type(a) is int and a > 0 and abs(a-b) <= 1 for a, b in zip(size, expected)))
 
 
 def workspace_stream(outputs, stream):
     if stream.get("position") is not None:
         return False
-    size = stream.get("logical_size") or stream.get("size") or ()
-    expected = workspace_size(outputs)
-    return len(size) == 2 and all(abs(a-b) <= 1 for a, b in zip(size, expected))
+    return matches_size(stream, workspace_size(outputs))
+
+
+def map_outputs(outputs, monitors):
+    # XWayland can translate and scale the entire workspace. Require a
+    # one-to-one match of the normalized rectangles, including gaps. Its
+    # connector names may be synthetic, e.g. XWAYLAND0.
+    if not outputs or len(monitors) != len(outputs):
+        raise AmbiguousMonitor("KDE and XWayland display counts differ")
+    logical = [logical_rect(o) for o in outputs]
+    physical = []
+    for monitor in monitors:
+        g = monitor.get_geometry()
+        if min(g.width, g.height) <= 0:
+            raise AmbiguousMonitor("Empty XWayland display")
+        physical.append((g.x, g.y, g.width, g.height))
+    x, y, w, h = bounds(logical)
+    a, b, width, height = bounds(physical)
+    scale = width / w
+    tolerance = 2 * max(1, scale)
+    if abs(height - h * scale) > tolerance:
+        raise AmbiguousMonitor("KDE and XWayland aspect ratios differ")
+    mapping = {}
+    used = set()
+    names = {o["name"] for o in outputs}
+    for output, (left, top, ow, oh) in zip(outputs, logical):
+        expected = (a + (left-x)*scale, b + (top-y)*scale, ow*scale, oh*scale)
+        matches = [i for i, actual in enumerate(physical)
+                   if all(abs(p-q) <= tolerance for p, q in zip(expected, actual))]
+        name = output["name"]
+        if len(matches) != 1 or matches[0] in used or not name or name in mapping:
+            raise AmbiguousMonitor("Cannot uniquely match KDE layout")
+        monitor = monitors[matches[0]]
+        if monitor.get_model() in names and monitor.get_model() != name:
+            raise AmbiguousMonitor("KDE and XWayland connectors disagree")
+        used.add(matches[0])
+        mapping[name] = monitor
+    return mapping
 
 
 def kde_layout(display, stream):
     import subprocess
     layout = subprocess.check_output(["/usr/bin/kscreen-doctor", "-j"], timeout=4,
                                      env=dict(os.environ, QT_QPA_PLATFORM="wayland", QT_ACCESSIBILITY="0"))
-    outputs = json.loads(layout)["outputs"]
+    outputs = [o for o in json.loads(layout)["outputs"] if o.get("connected") and o.get("enabled")]
     monitors = [display.get_monitor(i) for i in range(display.get_n_monitors())]
+    mapping = map_outputs(outputs, monitors)
     # Plasma returns one positionless stream spanning the entire workspace
     # for a combined RemoteDesktop grant on a multi-output session.
     if len(monitors) > 1 and workspace_stream(outputs, stream):
+        if any(matches_size(stream, logical_rect(o)[2:]) for o in outputs):
+            raise AmbiguousMonitor("Desktop and single display sizes coincide")
         primary = display.get_primary_monitor() or monitors[0]
         geometry = monitors[0].get_geometry()
         for monitor in monitors[1:]:
             geometry = geometry.union(monitor.get_geometry())
         return primary, geometry, monitors
     connector = selected_connector(outputs, stream.get("position"))
-    matches = [monitor for monitor in monitors if monitor.get_model() == connector]
-    if len(matches) != 1:
-        raise AmbiguousMonitor("Cannot locate XWayland controls")
-    return matches[0], matches[0].get_geometry(), matches
+    selected = next(o for o in outputs if o["name"] == connector)
+    monitor = mapping[connector]
+    if not matches_size(stream, logical_rect(selected)[2:]) or monitor.get_model() != connector:
+        raise AmbiguousMonitor("Stream and selected connector disagree")
+    return monitor, monitor.get_geometry(), [monitor]
 
 
 def share(address):
