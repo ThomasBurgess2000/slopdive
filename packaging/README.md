@@ -32,6 +32,16 @@ The experimental KDE Plasma Wayland path uses the KDE ScreenCast and RemoteDeskt
 
 The default video size is 640×360. Set `SLOPDIVE_SIZE` before launching to use a higher resolution. For example, run `SLOPDIVE_SIZE=2560x1040 ./slopdive run` for a wide desktop. Choose a size close to the shared desktop's aspect ratio. The encoder scales the whole image to fit. Available presets are 1280x720, 1920x1080, 2560x1440, 1280x520, 1920x780 and 2560x1040. Higher resolutions increase CPU, bandwidth and shared memory usage. The larger frames use two unlinked buffers on `/dev/shm`. Restart without the variable to return to the default.
 
+### Spoken replies with Mabel
+
+For local spoken replies, quit the preview and run `./slopdive setup-voice` in this kit. You can do this before or after `./slopdive prepare`. The CPU setup uses Linux x86-64, curl, the system Python with NumPy and `/usr/bin/paplay`. On Ubuntu the last two packages are `python3-numpy` and `pulseaudio-utils`. PipeWire with PulseAudio compatibility works too.
+
+Setup downloads the pinned Phonon 0.10.0 wheel and English 31M model (about 74 MB), checks their digests and synthesizes a short test phrase silently. It installs everything under `~/.slopdive-preview/mabel` as your user. Repeating setup verifies the installed pack. It leaves custom voice directories alone. The voice works locally, while a Skydive call still uses the online service.
+
+Open `./slopdive run` and select Mabel beside the waveform. You can try the greeting before granting screen or microphone access. For a real session, choose **Talk** or **Type**. Other people nearby may hear spoken replies. Headphones can help keep the microphone from picking them up.
+
+To hide Mabel, set `"showMabelButton": false` in the config described below. Explicit settings take precedence. Quit the app before moving the installed `mabel` folder to Trash if you want to remove the voice.
+
 ### Verify and run
 
 Compare the download's SHA-256 against a value received independently from the maintainer. A checksum distributed with a download detects corruption but cannot authenticate the publisher. Inspect the scripts before running them. Extract the tarball in a new folder and open a terminal there. Run the following individually as your ordinary user. No sudo.
@@ -62,7 +72,7 @@ The voice button or Ctrl+Space starts voice with mic capture. The approved scree
 
 Add `"debugLogging": true` to `~/.config/slopdive/config.json` and reopen Slopdive.
 If you use an absolute `XDG_CONFIG_HOME`, the file is `$XDG_CONFIG_HOME/slopdive/config.json`.
-The option is independent of the Mabel button. Both flags default to off.
+Debug logging defaults to off. Voice setup enables Mabel independently. Set `showMabelButton` to `false` to hide her or `true` to show her after installation.
 
 ```json
 {
@@ -89,6 +99,6 @@ In [PR #5](https://github.com/gerrywastaken/slopdive/pull/5), [Thomas Burgess](h
 
 ## Provenance
 
-Built from Skydive Linux commit @@SOURCE_COMMIT@@. The kit is a review candidate. It contains the Linux helper source, local packaging scripts and compatibility information. It contains no ChatGPT app archive, macOS app, VM, account profile, login tokens, recordings or bundled system libraries. No live service trial of this distribution is claimed.
+Built from Skydive Linux commit @@SOURCE_COMMIT@@. The kit is a review candidate. It contains the Linux helper source, local packaging scripts, compatibility information and Mabel’s synthetic voice assets and artwork. It contains no ChatGPT app archive, macOS app, VM, account profile, login tokens, microphone recordings or bundled system libraries. No live service trial of this distribution is claimed.
 
 The project code is MIT licensed. See LICENSE and THIRD_PARTY.md.

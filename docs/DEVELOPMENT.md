@@ -40,7 +40,7 @@ The staging and profile root defaults to `~/.local/share/slopdive/dev`. To isola
 
 ## Installer builds
 
-Use `pnpm run pack:preview` from a clean Git commit, including on a topic branch. The builder creates a disposable source snapshot, stages only the Linux helpers and installer, writes a checksum list, and creates a versioned tarball and SHA-256 file under `dist/`. This does not run the desktop app. Never publish the assembled app directory.
+Use `pnpm run pack:preview` from a clean Git commit, including on a topic branch. The builder creates a disposable source snapshot, stages the Linux helpers, installer and [pinned Mabel assets](../scripts/mabel-pack.py), writes a checksum list, and creates a versioned tarball and SHA-256 file under `dist/`. This does not run the desktop app. Never publish the assembled app directory.
 
 To set up a persistent preview from a clean source checkout, run the following from its root. The kit lives in a versioned user directory. If that directory exists, use the existing launcher or review it before proceeding.
 
@@ -59,7 +59,7 @@ cd "$dest"
 ./slopdive doctor
 ```
 
-Use `./slopdive run` in that folder for the normal networked desktop. The optional `./slopdive smoke` is a separate offline test and exits automatically.
+For optional spoken responses, run `./slopdive setup-voice` from the extracted kit. Use `./slopdive run` in that folder for the normal networked desktop. The optional `./slopdive smoke` is a separate offline test and exits automatically.
 
 Inspect the output with `tar -tzf` and verify the checksum from within `dist/`. Test extraction into a new directory and follow the [preview guide](../packaging/README.md). A source commit or archive hash does not establish account eligibility or a working session.
 

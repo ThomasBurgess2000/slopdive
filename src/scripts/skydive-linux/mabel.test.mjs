@@ -190,3 +190,28 @@ test("Mabel footer requires a per-user Boolean opt-in and respects the XDG confi
   assert.equal(await showMabelButton({...session,XDG_CONFIG_HOME:join(home,"other")}),false);
   assert.equal(await showMabelButton({...session,XDG_CONFIG_HOME:join(home,".config")}),true);
 });
+
+test("setup-voice enables only the local profile and respects an explicit opt-out",async t=>{
+  const home=await mkdtemp(join(tmpdir(),"voice-install-"));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  const session={HOME:home,DISPLAY:":1",XDG_RUNTIME_DIR:"/run/example",DBUS_SESSION_BUS_ADDRESS:"test"};
+  const root=join(home,".slopdive-preview"), profile=join(root,"profile");
+  const plan=opts=>launchPlan("/app",profile,"test",session,opts);
+  assert(!plan().buttonRequested);
+  await mkdir(join(root,"mabel"),{recursive:true});
+  await writeFile(join(root,"mabel/.slopdive-voice-v1"),"");
+  assert(await showMabelButton(session));
+  assert(plan().buttonRequested);
+  assert(!plan({offline:true}).buttonRequested);
+  assert(!plan({preview:true}).buttonRequested);
+  assert(!launchPlan("/app",join(home,"other/profile"),"test",session).buttonRequested);
+  const dir=join(home,".config/slopdive");
+  await mkdir(dir,{recursive:true});
+  for(const s of ['{"showMabelButton":false}','{"showMabelButton":"false"}','bad','null']){
+    await writeFile(join(dir,"config.json"),s);
+    assert(!plan().buttonRequested);
+  }
+  await writeFile(join(dir,"config.json"),'{"debugLogging":true}');
+  assert(plan().buttonRequested);
+  assert.equal(plan().env.CONDUX_SKYDIVE_DEBUG,"1");
+});

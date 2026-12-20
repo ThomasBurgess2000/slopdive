@@ -22,8 +22,9 @@ async function include(input,target,changes=[],mode=0o644) {
 }
 for (const file of ["LICENSE","THIRD_PARTY.md"]) await include(file,file);
 await include("packaging/slopdive","slopdive",[],0o755);
-for (const file of ["compatibility.py","upstream.py","upstream.json"])
+for (const file of ["compatibility.py","upstream.py","upstream.json","mabel-pack.py"])
   await include("scripts/"+file,"tools/"+file);
+await include("packaging/setup-voice.py","tools/setup-voice.py");
 await include("packaging/bootstrap.py","tools/bootstrap.py");
 for (const [from,to] of [["README.md","README.md"],["preview.mjs","tools/preview.mjs"]])
   await include("packaging/"+from,to,[["@@SOURCE_COMMIT@@",revision]]);

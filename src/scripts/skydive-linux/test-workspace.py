@@ -52,7 +52,7 @@ def composer(work, scene=False):
     commands = [[electron, HERE / "verify-composer.cjs"],
                 [node, HERE / "verify-app-restart.mjs", electron]]
     if scene:
-        root = Path(os.environ.get("SKYDIVE_DEV_ROOT",Path.home()/".slopdive-preview"))
+        root = Path(os.environ.get("SKYDIVE_DEV_ROOT", HERE.parents[2] / "assets"))
         artwork = (root / "mabel/scene").resolve(strict=True)
         (work / "mabel").mkdir()
         (work / "mabel/scene").symlink_to(artwork)

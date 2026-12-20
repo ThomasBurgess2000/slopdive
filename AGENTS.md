@@ -12,7 +12,7 @@
 - Prefer the desktop's normal signed-in operation, permission prompts and supported Linux interfaces. Preserve principal matching, network policy, renderer sandbox, window ownership, grant revocation, explicit actions and Stop. Do not send speculative service requests or replay captured payloads.
 - A successful package build is not consent for a live session. Obtain explicit permission before focusing the user's windows, moving their pointer, sending keys, sharing the screen, opening a mic, starting a real call or interrupting an existing session or guest. Keep automated input on a private display. Never fall back to the real desktop.
 - For the optional managed VM, first verify the configured guest through `src/scripts/skydive-linux/guest-command.py`. Stop guest actions if the helper cannot verify the target. Never redirect a guest command to the host or use shared viewer shortcuts.
-- No telemetry upload. Keep private paths, account details, tokens, real diagnostic errors, screenshots, recordings, machine identifiers, extracted app resources and third-party binaries out of Git and public reports. Inspect staged files and commit identity before committing. Only use synthetic test data.
+- No telemetry upload. Keep private paths, account details, tokens, real diagnostic errors, screenshots, personal recordings, machine identifiers, extracted app resources and third-party binaries out of Git and public reports. Only the exact synthetic assets pinned in `scripts/mabel-pack.py` are allowed under `assets/mabel`. Never copy a whole local voice folder. Inspect staged files and commit identity before committing. Only use synthetic test data.
 
 ## Implementation
 

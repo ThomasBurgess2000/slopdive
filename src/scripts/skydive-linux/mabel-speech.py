@@ -11,7 +11,7 @@ from pathlib import Path
 
 def phonon(folder):
     import numpy as np
-    sys.path.append(str(folder / "lib"))
+    sys.path.insert(0, str(folder / "lib"))
     import ptts
     ptts.set_num_threads(3)
     model = ptts.TTS(str(folder / "phonon"), lang="en", device="cpu", quant="q8")

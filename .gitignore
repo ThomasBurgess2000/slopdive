@@ -27,6 +27,8 @@ __pycache__/
 *.iso
 *.cpio
 *.raw
+*.safetensors
+*.gguf
 *.pcm
 *.wav
 *.webm
@@ -53,3 +55,10 @@ auth.json
 .DS_Store
 .session/
 coverage/
+
+# Only the exact Mabel files pinned in scripts/mabel-pack.py pass the source check.
+!/assets/mabel/voice.safetensors
+!/assets/mabel/reference.wav
+!/assets/mabel/*.pcm
+!/assets/mabel/scene/*.webp
+!/assets/mabel/scene/*.png

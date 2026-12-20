@@ -19,6 +19,10 @@ If everything looks good, install Slopdive separately. Leave my existing
 Codex app and profile untouched. Run the checks, add a desktop launcher
 and open Slopdive for me.
 
+I'd also like spoken replies from Mabel. Check for paplay and
+python3-numpy, then run ./slopdive setup-voice in the extracted
+kit before opening the app.
+
 I'll handle signing in and granting permissions myself.
 ```
 
@@ -42,11 +46,26 @@ The voice and keyboard buttons turn red when Skydive is unavailable. Click eithe
 
 Codex can still update availability while the app is open. Slopdive never restarts automatically. Once access returns, choose voice or text to start.
 
+## Meet Mabel
+
+Mabel speaks Skydive’s replies in a synthetic Southern voice. You can talk back or type. [Listen to her voice](assets/mabel/reference.wav) (the sample contains strong language).
+
+Quit Slopdive and run these commands in the [extracted kit](docs/DEVELOPMENT.md#installer-builds).
+
+```sh
+./slopdive setup-voice
+./slopdive run
+```
+
+Choose the third button beside the keyboard and waveform. Mabel greets you locally. **Talk** or **Type** starts a real Skydive session with the usual account and permission checks.
+
+The kit includes Mabel’s voice, greetings and artwork. The one-time setup downloads about 74 MB for Phonon, which synthesizes speech on your CPU. Install NumPy for the system Python and `paplay` (Ubuntu packages `python3-numpy` and `pulseaudio-utils`). You can use Mabel without a voice account, API key, GPU, Docker or a voice cloning step. [More about voice setup](packaging/README.md#spoken-replies-with-mabel).
+
 ## Optional debug logging
 
 Add `"debugLogging": true` to `~/.config/slopdive/config.json` and reopen Slopdive.
 If you use an absolute `XDG_CONFIG_HOME`, the file is `$XDG_CONFIG_HOME/slopdive/config.json`.
-The option is independent of the Mabel button. Both flags default to off.
+Debug logging defaults to off. Voice setup enables Mabel independently. Set `showMabelButton` to `false` to hide her or `true` to show her after installation.
 
 ```json
 {

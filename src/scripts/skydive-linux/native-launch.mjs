@@ -19,8 +19,9 @@ export function packagedSandbox() {
 }
 
 // Read user choices once per app launch, before switching HOME to the
-// private profile. Each option needs a literal JSON true.
-function launchFlags(session) {
+// private profile. Explicit setup opts into the local voice, and an
+// explicit showMabelButton setting always takes precedence.
+function launchFlags(session, profile) {
   const config=session.XDG_CONFIG_HOME;
   const base=config && isAbsolute(config) ? config : session.HOME && join(session.HOME,".config");
   let settings;
@@ -28,12 +29,16 @@ function launchFlags(session) {
     try {
       const file=join(base,"slopdive","config.json");
       const info=lstatSync(file);
-      if(info.isFile() && info.size<=16384)settings=JSON.parse(readFileSync(file,"utf8"));
-    } catch { /* Missing or malformed preferences leave both options off. */ }
+      settings=info.isFile() && info.size<=16384 ? JSON.parse(readFileSync(file,"utf8")) : null;
+    } catch(error){if(error.code!=="ENOENT")settings=null;}
   }
+  const root=profile ? dirname(profile) : session.HOME && join(session.HOME,".slopdive-preview");
+  const automatic=settings===undefined ||
+    (settings && typeof settings==="object" && !Array.isArray(settings) && !Object.hasOwn(settings,"showMabelButton"));
   const override=session.SKYDIVE_PREVIEW_DEBUG;
   return {
-    showMabelButton:settings?.showMabelButton===true,
+    showMabelButton:settings?.showMabelButton===true ||
+      Boolean(automatic && root && existsSync(join(root,"mabel/.slopdive-voice-v1"))),
     debugLogging:override===undefined ? settings?.debugLogging===true : override==="1",
   };
 }
@@ -56,7 +61,7 @@ export function launchPlan(runtime,home,nonce,session=process.env,{offline=false
   for(const k of ["DISPLAY","XAUTHORITY","XDG_RUNTIME_DIR","DBUS_SESSION_BUS_ADDRESS",
     "XDG_SESSION_TYPE","XDG_CURRENT_DESKTOP","USER","LOGNAME","LANG","LC_ALL","PULSE_SERVER","WAYLAND_DISPLAY"])
     if(session[k])env[k]=session[k];
-  const flags=offline || preview ? undefined : launchFlags(session);
+  const flags=offline || preview ? undefined : launchFlags(session,home);
   if(flags?.debugLogging)env.CONDUX_SKYDIVE_DEBUG="1";
   const helper=packagedSandbox();
   if(helper)env.CHROME_DEVEL_SANDBOX=helper;

@@ -95,7 +95,7 @@ def prepare(upstream, needs_ice):
 
 def main(command):
     require(os.getuid() != 0, 'Run as your desktop user.')
-    require(command in ('check', 'prepare', 'doctor', 'run', 'smoke', 'remove'), 'Use ./slopdive help')
+    require(command in ('check', 'prepare', 'doctor', 'run', 'smoke', 'remove', 'setup-voice'), 'Use ./slopdive help')
     check_kit()
     upstream = runpy.run_path(str(TOOLS / 'upstream.py'))
     if command in ('check', 'prepare'):
@@ -115,7 +115,7 @@ def main(command):
             if shutil.disk_usage(ROOT.parent).free < 3 * 1024**3:
                 print('Preparation needs 3 GiB free in your home directory.')
             return
-    if not own_root(command == 'prepare') or (command != 'prepare' and not os.path.lexists(APPS)):
+    if not own_root(command in ('prepare','setup-voice')) or (command not in ('prepare','setup-voice') and not os.path.lexists(APPS)):
         if command == 'remove':
             print('No installed preview app.')
             return
@@ -126,6 +126,9 @@ def main(command):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError('A preview operation is already running. Quit the preview first.')
+        if command == 'setup-voice':
+            setup = runpy.run_path(str(TOOLS / 'setup-voice.py'))
+            return setup['install'](ROOT, BUNDLE, upstream)
         if command == 'prepare':
             return prepare(upstream, needs_ice)
         private(APPS)

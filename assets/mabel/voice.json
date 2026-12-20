@@ -1,0 +1,25 @@
+{
+  "clips": {
+    "for ya.": "for-ya.pcm",
+    "That's the easy part.": "easy.pcm",
+    "Well now.": "now.pcm",
+    "Give me a second.": "second.pcm",
+    "Would you look at that.": "look.pcm",
+    "There you go.": "there.pcm",
+    "I'm listenin'.": "listen.pcm",
+    "I reckon so.": "reckon.pcm",
+    "Oh good, you're back. The tabs were startin' to organize.": "welcome-tabs.pcm",
+    "Well, we're still running. That's more than I expected.": "welcome-memory.pcm",
+    "Let me guess. This'll only take a minute.": "welcome-quick.pcm",
+    "All right. What's the plan, and do we have the RAM for it?": "welcome-plan.pcm",
+    "Well now. Are we fixing something, or making it more interesting?": "welcome-chaos.pcm",
+    "I had a feeling.": "reckon-dry.pcm",
+    "Well, that figures.": "well-dry.pcm",
+    "Right. What could possibly go wrong?": "fine-dry.pcm",
+    "Fair enough.": "fair-dry.pcm"
+  },
+  "ptts": {
+    "__init__.py": "4e71144179084ed7be12ffb9d5ff6772b767dd884e6c7caeb670e0e8e5ba00e0",
+    "_ptts.abi3.so": "bad316fe677582e9584188b48b7d7fca3ceea86b403269eba9368b978e3c5bb9"
+  }
+}

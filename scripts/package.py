@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Create a deterministic, source-only installer from one committed revision."""
+"""Create a deterministic installer from checked source and pinned Mabel assets."""
 import argparse
 import gzip
 import hashlib
 import json
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -49,6 +50,8 @@ def package(output):
             stream.extractall(src,filter='data')
         subprocess.run([sys.executable,'-IB',src/'scripts/check-source.py','--export'],cwd=src,check=True)
         subprocess.run(['node',src/'packaging/assemble.mjs',kit,revision],cwd=src,check=True)
+        pack=runpy.run_path(str(src/'scripts/mabel-pack.py'))
+        pack['stage_pack'](src/'assets/mabel',kit/'assets/mabel')
         paths=sorted(kit.rglob('*'))
         rows=[]
         for f in paths:
@@ -56,6 +59,10 @@ def package(output):
             if f.is_dir():
                 continue
             rel=f.relative_to(kit).as_posix()
+            if rel.startswith('assets/mabel/'):
+                pack['verify_member'](rel.removeprefix('assets/mabel/'),f.read_bytes())
+                rows.append(f'{sha(f)}  {rel}\n')
+                continue
             check(f.is_file() and (rel in ('LICENSE','slopdive','tools/upstream.json') or f.suffix in ('.py','.mjs','.cjs','.md')),
                   'Unexpected package member')
             check(f.stat().st_size<400000 and '\x00' not in f.read_text(),'Invalid text payload')

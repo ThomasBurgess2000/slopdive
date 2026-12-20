@@ -9,6 +9,7 @@ case "${1:-help}" in
      '  ./slopdive compat     Show the local Linux environment without signing in' \
      '  ./slopdive check      Inspect compatibility only' \
      '  ./slopdive prepare    Download the pinned Codex and prepare your private app' \
+     '  ./slopdive setup-voice Install Phonon locally and enable Mabel (optional, ~74 MB)' \
      '  ./slopdive smoke      Test startup offline on a disposable display' \
      '  ./slopdive run        Open the separate app and sign in normally' \
      '  ./slopdive doctor     Verify your private build' \

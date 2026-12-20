@@ -22,12 +22,13 @@ export async function assets(root) {
   const info = await lstat(folder);
   if(!info.isDirectory() || info.uid!==process.getuid() || info.mode&0o077) throw Error("Expected private mabel folder");
   const config = JSON.parse(await readFile(join(folder,"voice.json"),"utf8"));
-  if(!/^sha256:[0-9a-f]{64}$/.test(config.image)) throw Error("Expected pinned offline Qwen image");
+  if(config.image!==undefined && !/^sha256:[0-9a-f]{64}$/.test(config.image))
+    throw Error("Expected pinned offline Qwen image");
   for(const name of ["__init__.py","_ptts.abi3.so"]){
     const bytes=await readFile(join(folder,"lib/ptts",name));
     if(createHash("sha256").update(bytes).digest("hex")!==config.ptts[name])throw Error("Phonon installation changed");
   }
-  const qwen = await realpath(join(folder,"qwen"));
+  const qwen = config.image ? await realpath(join(folder,"qwen")) : undefined;
   for (const file of ["reference.wav","reference.txt","voice.safetensors","phonon/model.q8.gguf"])
     await access(join(folder,file));
   await access("/usr/bin/paplay");
@@ -106,6 +107,9 @@ function engine(command,args,env,mode,signal,log) {
 export function engines(script,voice,signal,log) {
   const {folder,qwen,image}=voice;
   const fast=engine("/usr/bin/python3",["-IBu",script,folder],baseEnv,"fast",signal,log);
+  // The distributed pack uses one streaming CPU engine for both kinds of
+  // speech. A separately configured local Qwen setup retains both voices.
+  if(!qwen || !image)return {fast,expressive:fast};
   const expressive=engine("/usr/bin/docker",["run","--rm","--init","-i","--pull=never",
     "--network=none","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges",
     "--user",process.getuid()+":"+process.getgid(),"--memory","9g","--pids-limit","360",

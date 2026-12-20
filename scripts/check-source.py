@@ -1,14 +1,17 @@
-"""Check text-only project inputs. Diagnostics omit matched content."""
+"""Check project text and the fixed Mabel asset set without printing matched content."""
 import argparse
 import ast
 import json
 import re
+import runpy
 from pathlib import Path
 import subprocess
 import sys
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
+PACK = runpy.run_path(str(ROOT / 'scripts/mabel-pack.py'))
+MABEL = Path('assets/mabel')
 FORMATS = {'.py','.js','.mjs','.cjs','.mts','.cc','.rs','.md','.json','.sha256','.sh','.yml','.yaml'}
 SPECIAL = {'.gitignore','LICENSE','dev','run','run-native-abi','run-native-video','open-voice','slopdive','CODEOWNERS'}
 BLOCKED = {'node_modules','.git','.env','.codex','dist','build','target','__pycache__',
@@ -24,10 +27,18 @@ PATTERNS = {
 
 
 def issues(path, data):
-    if path.suffix not in FORMATS and path.name not in SPECIAL:
-        yield 'unapproved file type'
     if set(path.parts) & BLOCKED or path.name.startswith('.env'):
         yield 'local state or build output'
+    if path.is_relative_to(MABEL):
+        try:
+            PACK['verify_member'](path.relative_to(MABEL).as_posix(), data)
+        except ValueError:
+            yield 'unapproved or modified Mabel file'
+            return
+        if path.suffix not in ('.txt', '.json'):
+            return
+    elif path.suffix not in FORMATS and path.name not in SPECIAL:
+        yield 'unapproved file type'
     if b'\x00' in data or len(data)>512*1024:
         yield 'binary or oversized source'
         return
@@ -66,6 +77,9 @@ def main():
         raw=subprocess.check_output(['git','ls-files','-z'],cwd=ROOT)
         paths=[Path(p.decode()) for p in raw.split(b'\0') if p]
     failed=False
+    if not {MABEL/name for name in PACK['FILES']}.issubset(paths):
+        print('Missing tracked Mabel assets',file=sys.stderr)
+        failed=True
     for rel in paths:
         path=ROOT/rel
         try:
