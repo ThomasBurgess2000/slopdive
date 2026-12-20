@@ -54,6 +54,29 @@ def run_test(directory):
         settle()
         return x, y
 
+    confirm = runpy.run_path(str(directory / "native-portal.py"))["confirm_workspace"]
+    for decision in ("cancel", "share", "close", "timeout", "withdraw"):
+        def choose(predicate, seconds):
+            assert seconds == 60
+            settle()
+            dialog, = [w for w in Gtk.Window.list_toplevels()
+                       if isinstance(w, Gtk.MessageDialog) and w.get_visible()]
+            cancel = dialog.get_widget_for_response(Gtk.ResponseType.CANCEL)
+            accept = dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT)
+            assert dialog.get_default_widget() == cancel
+            assert accept.get_label() == "Share all 3 displays"
+            if decision == "timeout":
+                return False
+            if decision == "close":
+                dialog.close()
+                settle()
+            elif decision != "withdraw":
+                pointer(accept if decision == "share" else cancel, SimpleNamespace(bar=dialog))
+            return predicate()
+
+        assert confirm(Gtk, 3, choose, lambda: decision == "withdraw") == (decision == "share")
+    print("PASS combined workspace confirmation, dismissal, timeout and withdrawal", file=sys.stderr)
+
     # Real GTK rendering and hit-testing for a separate window, including
     # after the media bar has gone away. The X server above is disposable.
     notice = runpy.run_path(str(directory / "usage-notice.py"))["show"]

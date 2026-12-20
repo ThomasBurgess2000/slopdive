@@ -77,4 +77,20 @@ function worker(){return selected;}
 function entry() {
   return select(process.resourcesPath,process.env.CONDUX_SKYDIVE_RELEASE).dir;
 }
-module.exports={files,record,select,worker,startCall,entry,location};
+// A single frame in anonymous tmpfs per child. No pixel data is written
+// until the directory entry is gone. Each frame is acknowledged before reuse.
+function frameSlot() {
+  const path = join("/dev/shm", "slopdive-" + require("node:crypto").randomUUID());
+  const fd = fs.openSync(path, "wx+", 0o600);
+  try {
+    fs.unlinkSync(path);
+    fs.ftruncateSync(fd, frameBytes);
+    return fd;
+  } catch (error) {
+    fs.closeSync(fd);
+    throw error;
+  }
+}
+const [width, height] = (process.env.SLOPDIVE_SIZE || "640x360").split("x").map(Number);
+const frameBytes = width * height * 3 / 2;
+module.exports={files,record,select,worker,startCall,entry,location,frameBytes,frameSlot};

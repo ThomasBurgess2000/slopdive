@@ -33,8 +33,11 @@ def classify(report):
         reasons.append('missing ' + tool)
     if report['freeMiB'] is not None and report['freeMiB'] < 3072:
         reasons.append('preparing a new copy needs 3 GiB free')
+    if report['session'] == 'wayland-with-x-display' and report['desktop'] == 'KDE':
+        reasons.append('Experimental KDE Wayland port. Check XWayland and portal support before use.')
+        return reasons
     if report['session'] != 'x11':
-        reasons.append('current launcher requires an X11 session')
+        reasons.append('use X11 or KDE Wayland with XWayland')
     if 'gnome' not in report['desktop'].lower().split(':'):
         reasons.append('desktop outside the GNOME test matrix')
     return reasons

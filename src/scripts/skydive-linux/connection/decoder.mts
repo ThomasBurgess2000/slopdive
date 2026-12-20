@@ -2,7 +2,8 @@
 // updates. Only a bound guest portal can consume verified desktop actions.
 
 export const maximumBytes = 65_536;
-export const syntheticFrame = Object.freeze({ width: 640, height: 360 });
+const [width, height] = (process.env.SLOPDIVE_SIZE || "640x360").split("x").map(Number);
+export const syntheticFrame = Object.freeze({width, height});
 // Only these classifications cross the presentation boundary.
 export type Unavailable = "keyboard" | "pointer" | "inspection" | "drawing" |
   "task" | "control" | "outside-image" | "inconsistent-kind" | "unrecognized";

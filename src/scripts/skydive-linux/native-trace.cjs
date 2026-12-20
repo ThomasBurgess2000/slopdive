@@ -7,7 +7,7 @@ const {randomUUID} = require("node:crypto");
 const prefix = "CONDUX_SKYDIVE_EVENT ";
 const flags = ["visible", "removed", "restored", "matched", "accepted", "ok", "device",
   "frame", "microphone", "action", "hasReference", "focused", "ready", "available","hasCredits","typed"];
-const counts = ["job","frames","blocks","peak","updates","bytes","dropped","batch",
+const counts = ["width","height","job","frames","blocks","peak","updates","bytes","dropped","batch",
   "line","code","status","ms","received","sent","rejected","commands","replies",
   "seconds","resetAt","usedPercent","threshold"];
 const labels = ["phase","account","evaluation","eligibility","network","result","type",

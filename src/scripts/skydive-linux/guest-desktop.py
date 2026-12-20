@@ -15,7 +15,8 @@ import time
 REMOTE = "org.freedesktop.portal.RemoteDesktop"
 SCREEN = "org.freedesktop.portal.ScreenCast"
 ROOT = "/org/freedesktop/portal/desktop"
-WIDTH, HEIGHT = 640, 360
+NATIVE = bool(os.getenv("SLOPDIVE_SIZE"))
+WIDTH, HEIGHT = map(int, os.getenv("SLOPDIVE_SIZE", "640x360").split("x"))
 
 
 def require(value):
@@ -79,7 +80,7 @@ class Capture:
         self.pipe = Gst.parse_launch(
             "pipewiresrc name=source always-copy=true ! "
             "queue leaky=downstream max-size-buffers=1 ! videoconvert ! "
-            "videoscale add-borders=false ! video/x-raw,format=I420,width=640,height=360,pixel-aspect-ratio=1/1 ! "
+            f"videoscale add-borders=false ! video/x-raw,format=I420,width={WIDTH},height={HEIGHT},pixel-aspect-ratio=1/1 ! "
             "appsink name=output sync=false drop=true max-buffers=1 enable-last-sample=false")
         self.source = self.pipe.get_by_name("source")
         self.sink = self.pipe.get_by_name("output")
@@ -115,6 +116,9 @@ class Capture:
         if image == self.last:
             return None
         self.last = image
+        if NATIVE:
+            require(os.pwrite(3, image, 0) == len(image))
+            return {"length": len(image), "ns": str(captured)}
         return {"pixels": base64.b64encode(image).decode("ascii"), "ns": str(captured)}
 
     def close(self):
@@ -652,7 +656,8 @@ class Overlay:
         self.label_top = y + size.height + 9
 
     def move_bar(self,widget,event):
-        point=(event.x_root-self.screen.x)/self.screen.width
+        area = getattr(self, "workarea", self.screen)
+        point = (event.x_root - area.x) / area.width
         self.edge="left" if point<.33 else "right" if point>.67 else "center"
         self.reposition()
 
@@ -744,8 +749,16 @@ class Overlay:
         size=w.get_preferred_size()[1]
         sw,sh=self.screen.width,self.screen.height
         x,y=round(x*sw/WIDTH),round(y*sh/HEIGHT)
-        w.move(self.screen.x+max(6,min(x,sw-size.width-6)),
-               max(self.label_top,self.screen.y+min(y,sh-size.height-6)))
+        x, y = self.screen.x + x, self.screen.y + y
+        area = self.screen
+        top = self.label_top
+        if len(getattr(self, "monitors", [])) > 1:
+            # A combined desktop can have gaps and a rotated display.
+            monitor = self.gdk.Display.get_default().get_monitor_at_point(x, y)
+            area = monitor.get_workarea()
+            top = self.label_top if area.x == self.workarea.x and area.y == self.workarea.y else area.y + 6
+        w.move(max(area.x + 6, min(x, area.x + area.width - size.width - 6)),
+               max(top, min(y, area.y + area.height - size.height - 6)))
         self.bar.get_window().raise_()
         self.gdk.Display.get_default().flush()
         return "displayed"

@@ -17,6 +17,15 @@ class Failure(unittest.TestCase):
         self.enterContext(patch.dict(rtc["diagnostic_failure"].__globals__,
                                      emit=lambda kind, **fields: self.events.append((kind, fields))))
 
+    def test_ice_lifetime(self):
+        Gst = rtc["Gst"]
+        Gst.init(None)
+        peer = Gst.ElementFactory.make("webrtcbin")
+        engine = rtc["configure_connectivity"](peer)
+        self.assertGreaterEqual(engine.__grefcount__, 2)
+        del peer
+        self.assertTrue(engine.get_property("agent").get_property("keepalive-conncheck"))
+
     def test_callback(self):
         def failing():
             raise RuntimeError("PRIVATE")

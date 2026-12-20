@@ -67,7 +67,7 @@ overrides the saved value. Smoke tests keep diagnostics off.
 | --- | --- |
 | Desktop package | Codex 26.1215.40051 for Linux amd64. Setup verifies the 538 MB download and the original app, Node and both archives. |
 | Reference desktop | Ubuntu 24.04 with GNOME on X11 and PipeWire |
-| Other Linux desktops | A Debian development VM used Wayland with XWayland for its controls. The downloadable preview still requires an X11 session. Other desktops and package layouts need testing. |
+| Other Linux desktops | Experimental KDE Plasma Wayland support requires XWayland. KDE may share all monitors together. See [display and video settings](packaging/README.md#display-and-video-settings). |
 | Installation | Use Python 3.11+, curl and dpkg-deb as your regular user. Allow at least 3 GiB free plus your separate profile. |
 
 From a source checkout, run `python3 -IB scripts/compatibility.py` for a local summary. It does not contact a service or request any desktop or microphone access.
@@ -108,6 +108,10 @@ If your desktop needs a port, give Codex this prompt.
 > Read AGENTS.md and docs/PORTING.md. Check compatibility on this machine without changing the installed app or my profile. Identify the first unsupported requirement and implement the smallest appropriate adapter on a branch. Test with disposable fixtures and prepare a local patch for review. Ask before taking control of my desktop or starting a live session. Do not publish anything.
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) to send a change back. See [security and privacy](SECURITY.md) before sharing diagnostic information.
+
+## Credits
+
+In [PR #5](https://github.com/gerrywastaken/slopdive/pull/5), [Thomas Burgess](https://github.com/ThomasBurgess2000) added experimental KDE Plasma support on Wayland, multi-monitor layouts and higher video resolutions, including ultrawide presets.
 
 ## License
 
