@@ -70,6 +70,10 @@ export function launchPlan(runtime,home,nonce,session=process.env,{offline=false
   args.push("--condux-skydive-linux","--no-first-run","--user-data-dir="+env.CODEX_ELECTRON_USER_DATA_PATH);
   if(!offline && !preview && session.XDG_SESSION_TYPE==="wayland" && session.XDG_CURRENT_DESKTOP==="KDE")
     args.push("--ozone-platform=x11");
+  if (!offline && !preview && session.SLOPDIVE_HIDPI === "1") {
+    args.push("--force-device-scale-factor=1.6");
+    env.SLOPDIVE_HIDPI = "1";
+  }
   // Keep the existing default for normal launches and disposable checks.
   if (!offline && !preview && session.SLOPDIVE_SIZE) {
     const sizes = ["1280x720", "1920x1080", "2560x1440", "1280x520", "1920x780", "2560x1040"];

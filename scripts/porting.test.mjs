@@ -135,3 +135,22 @@ test('KDE launch keeps Wayland portals and limits video to supported presets',as
   assert.ok(wide.args.includes('--ozone-platform=x11'));
   assert.throws(()=>plan({SLOPDIVE_SIZE:'99999x99999'}),/Unsupported/);
 });
+
+test('HiDPI is opt-in, independent of video size and excluded from disposable checks',async()=>{
+  const {launchPlan}=await import('../src/scripts/skydive-linux/native-launch.mjs');
+  const session={DISPLAY:':1',XDG_RUNTIME_DIR:'/run/example',DBUS_SESSION_BUS_ADDRESS:'test',
+    XDG_SESSION_TYPE:'wayland',XDG_CURRENT_DESKTOP:'KDE',WAYLAND_DISPLAY:'wayland-1'};
+  const plan=(extra,options)=>launchPlan('/app','/profile','test',{...session,...extra},options);
+  const enabled={SLOPDIVE_HIDPI:'1'};
+  for(const size of [undefined,'2560x1040']){
+    const {args,env}=plan({...enabled,SLOPDIVE_SIZE:size});
+    assert.ok(args.includes('--force-device-scale-factor=1.6'));
+    assert.equal(env.SLOPDIVE_HIDPI,'1');
+    assert.equal(env.SLOPDIVE_SIZE,size);
+  }
+  for(const {args,env} of [plan({}),plan({SLOPDIVE_HIDPI:'2'}),
+      plan(enabled,{offline:true}),plan(enabled,{preview:true})]){
+    assert.ok(!args.some(arg=>arg.startsWith('--force-device-scale-factor')));
+    assert.equal(env.SLOPDIVE_HIDPI,undefined);
+  }
+});

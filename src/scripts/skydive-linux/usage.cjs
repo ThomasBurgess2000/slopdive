@@ -207,6 +207,7 @@ function present(note,signal,visible=()=>{}) {
     const child=spawn("/usr/bin/python3",["-IB",join(__dirname,"usage-notice.py")],{
       stdio:["pipe","pipe","ignore"],
       env:{HOME,DISPLAY,XAUTHORITY,XDG_RUNTIME_DIR,LANG:"C.UTF-8",PATH:"/usr/bin:/bin",
+        ...(process.env.SLOPDIVE_HIDPI === "1" ? {GDK_SCALE:"2", GDK_DPI_SCALE:"0.5"} : {}),
         NO_AT_BRIDGE:"1",GDK_BACKEND:"x11",GSETTINGS_BACKEND:"memory"},
     });
     const cancel=()=>child.kill();
