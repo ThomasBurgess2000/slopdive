@@ -91,7 +91,9 @@ function serve(stream, status, verifyGuest, notify, useHome, currentFrame) {
       env: { SLOPDIVE_SIZE: frameFd === undefined ? undefined : process.env.SLOPDIVE_SIZE, HOME, DBUS_SESSION_BUS_ADDRESS, XDG_RUNTIME_DIR, WAYLAND_DISPLAY, LANG: "C.UTF-8",
         ...(useHome?.() ? { CONDUX_MABEL_BAR:"1" } : {}),
         ...(nativeDesktop ? { DISPLAY, XAUTHORITY, GDK_BACKEND: "x11",
-          ...(process.env.SLOPDIVE_HIDPI === "1" ? {GDK_SCALE:"2", GDK_DPI_SCALE:"0.5"} : {}),
+          ...(process.env.SLOPDIVE_GTK_SCALE ? {
+            GDK_SCALE:process.env.SLOPDIVE_GTK_SCALE, GDK_DPI_SCALE:String(1 / process.env.SLOPDIVE_GTK_SCALE)
+          } : {}),
           XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE, XDG_CURRENT_DESKTOP: process.env.XDG_CURRENT_DESKTOP,
           GST_REGISTRY: join(HOME,".cache","skydive-capture.bin"), GST_REGISTRY_FORK: "no" } : {}) },
     });

@@ -136,21 +136,36 @@ test('KDE launch keeps Wayland portals and limits video to supported presets',as
   assert.throws(()=>plan({SLOPDIVE_SIZE:'99999x99999'}),/Unsupported/);
 });
 
-test('HiDPI is opt-in, independent of video size and excluded from disposable checks',async()=>{
+test('KDE Wayland reads the host XWayland scale independently of video size',async t=>{
   const {launchPlan}=await import('../src/scripts/skydive-linux/native-launch.mjs');
+  const {mkdtempSync,writeFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const home=mkdtempSync(tmpdir()+'/slopdive-scale-');
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
   const session={DISPLAY:':1',XDG_RUNTIME_DIR:'/run/example',DBUS_SESSION_BUS_ADDRESS:'test',
-    XDG_SESSION_TYPE:'wayland',XDG_CURRENT_DESKTOP:'KDE',WAYLAND_DISPLAY:'wayland-1'};
+    XDG_CONFIG_HOME:home,XDG_SESSION_TYPE:'wayland',XDG_CURRENT_DESKTOP:'KDE',WAYLAND_DISPLAY:'wayland-1'};
   const plan=(extra,options)=>launchPlan('/app','/profile','test',{...session,...extra},options);
-  const enabled={SLOPDIVE_HIDPI:'1'};
-  for(const size of [undefined,'2560x1040']){
-    const {args,env}=plan({...enabled,SLOPDIVE_SIZE:size});
-    assert.ok(args.includes('--force-device-scale-factor=1.6'));
-    assert.equal(env.SLOPDIVE_HIDPI,'1');
-    assert.equal(env.SLOPDIVE_SIZE,size);
-  }
-  for(const {args,env} of [plan({}),plan({SLOPDIVE_HIDPI:'2'}),
-      plan(enabled,{offline:true}),plan(enabled,{preview:true})]){
+  const set=value=>writeFileSync(home+'/kwinrc',`[Other]\nScale=3\n[Xwayland]\nScale=${value}\n[Next]\nScale=2`);
+  function defaults({args,env}){
     assert.ok(!args.some(arg=>arg.startsWith('--force-device-scale-factor')));
-    assert.equal(env.SLOPDIVE_HIDPI,undefined);
+    assert.equal(env.SLOPDIVE_GTK_SCALE,undefined);
   }
+  defaults(plan({}));
+  for(const value of ['bad','2x','0','1','-2','5','1e3']){
+    set(value);
+    defaults(plan({}));
+  }
+  for(const [scale,gtk] of [[1.25,undefined],[1.5,'2'],[1.6,'2'],[2.75,'3']]){
+    set(scale);
+    const {args,env}=plan({SLOPDIVE_SIZE:'2560x1040'});
+    assert.ok(args.includes(`--force-device-scale-factor=${scale}`));
+    assert.equal(env.SLOPDIVE_GTK_SCALE,gtk);
+    assert.equal(env.GDK_SCALE,undefined);
+    assert.equal(env.SLOPDIVE_SIZE,'2560x1040');
+  }
+  defaults(plan({SLOPDIVE_HIDPI:'0'}));
+  defaults(plan({XDG_SESSION_TYPE:'x11'}));
+  defaults(plan({XDG_CURRENT_DESKTOP:'GNOME'}));
+  defaults(plan({},{offline:true}));
+  defaults(plan({},{preview:true}));
 });

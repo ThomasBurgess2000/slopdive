@@ -168,7 +168,8 @@ if __name__ == "__main__":
         run_test(Path(sys.argv[2]))
     else:
         source = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else here.parent
-        scale = 2 if os.environ.get("SLOPDIVE_HIDPI") == "1" else 1
+        scale = int(os.environ.get("SLOPDIVE_GTK_SCALE", "1"))
+        assert 1 <= scale <= 4
         with tempfile.TemporaryDirectory() as home:
             result = subprocess.run(
                 ["/usr/bin/xvfb-run","-a","-s",f"-screen 0 {3120*scale}x{1920*scale}x24 -nolisten tcp",

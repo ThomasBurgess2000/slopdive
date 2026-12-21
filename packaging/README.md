@@ -32,7 +32,9 @@ The experimental KDE Plasma Wayland path uses the KDE ScreenCast and RemoteDeskt
 
 **KDE can group all displays into one stream without showing a monitor picker.** For a combined desktop, Slopdive asks you to confirm the number of displays before starting each session, even with a saved portal permission. Choose **Cancel** to leave them private. An unanswered prompt expires after one minute. If Slopdive cannot reconcile the stream and monitor layouts, it cancels the session. Stop sits on the primary monitor. A layout change can end the session.
 
-If the window and controls look too small on a high-density display, try `SLOPDIVE_HIDPI=1 ./slopdive run`. This fixed preset scales the app window to 160% and GTK controls to 2× with font DPI compensation. It applies across all monitors and leaves the shared video resolution unchanged. Quit and relaunch without the variable to restore normal scaling.
+On KDE Wayland, Slopdive reads the shared XWayland scale from `[Xwayland]` in `kwinrc` at startup. The app follows fractional scaling. GTK 3 controls and usage notices use the nearest whole scale with font DPI compensation. All monitors share this setting. Quit and relaunch after changing KDE scaling. Video resolution is independent.
+
+Slopdive keeps the toolkit defaults if the setting is missing, invalid, at or below 100%, or above 400%. To disable automatic scaling, run `SLOPDIVE_HIDPI=0 ./slopdive run`.
 
 The default video size is 640×360. Set `SLOPDIVE_SIZE` before launching to use a higher resolution. For example, run `SLOPDIVE_SIZE=2560x1040 ./slopdive run` for a wide desktop. Choose a size close to the shared desktop's aspect ratio. The encoder scales the whole image to fit. Available presets are 1280x720, 1920x1080, 2560x1440, 1280x520, 1920x780 and 2560x1040. Higher resolutions increase CPU, bandwidth and shared memory usage. The larger frames use two unlinked buffers on `/dev/shm`. Restart without the variable to return to the default.
 

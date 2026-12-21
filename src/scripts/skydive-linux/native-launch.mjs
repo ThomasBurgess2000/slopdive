@@ -18,12 +18,40 @@ export function packagedSandbox() {
   }catch(e){if(e.code!=="ENOENT")throw e;}
 }
 
+function configDirectory(session) {
+  const config=session.XDG_CONFIG_HOME;
+  return config && isAbsolute(config) ? config : session.HOME && join(session.HOME,".config");
+}
+
+// KWin publishes one scale for the XWayland desktop, even with mixed-DPI
+// outputs. Read the host setting before switching to the private profile.
+function xwaylandScale(session) {
+  const base=configDirectory(session);
+  if (!base || session.SLOPDIVE_HIDPI==="0") return;
+  try {
+    const file=join(base,"kwinrc");
+    const info=lstatSync(file);
+    if (!info.isFile() || info.size>1024*1024) return;
+    let xwayland=false;
+    for (const line of readFileSync(file,"utf8").split("\n")) {
+      if (line.trimStart().startsWith("[")) xwayland=line.trim()==="[Xwayland]";
+      if (!xwayland) continue;
+      const match=/^\s*Scale\s*=\s*(\d+(?:\.\d+)?)\s*$/.exec(line);
+      if (match) {
+        const scale=Number(match[1]);
+        return scale>1 && scale<=4 ? scale : undefined;
+      }
+    }
+  } catch {
+    // Missing or unreadable settings leave toolkit defaults intact.
+  }
+}
+
 // Read user choices once per app launch, before switching HOME to the
 // private profile. Explicit setup opts into the local voice, and an
 // explicit showMabelButton setting always takes precedence.
 function launchFlags(session, profile) {
-  const config=session.XDG_CONFIG_HOME;
-  const base=config && isAbsolute(config) ? config : session.HOME && join(session.HOME,".config");
+  const base=configDirectory(session);
   let settings;
   if (base) {
     try {
@@ -68,11 +96,16 @@ export function launchPlan(runtime,home,nonce,session=process.env,{offline=false
   const app=join(runtime,"ChatGPT");
   const args=offline ? ["--user","--map-current-user","--net","--",app] : [];
   args.push("--condux-skydive-linux","--no-first-run","--user-data-dir="+env.CODEX_ELECTRON_USER_DATA_PATH);
-  if(!offline && !preview && session.XDG_SESSION_TYPE==="wayland" && session.XDG_CURRENT_DESKTOP==="KDE")
+  if(!offline && !preview && session.XDG_SESSION_TYPE==="wayland" && session.XDG_CURRENT_DESKTOP==="KDE") {
     args.push("--ozone-platform=x11");
-  if (!offline && !preview && session.SLOPDIVE_HIDPI === "1") {
-    args.push("--force-device-scale-factor=1.6");
-    env.SLOPDIVE_HIDPI = "1";
+    const scale=xwaylandScale(session);
+    if (scale) {
+      args.push(`--force-device-scale-factor=${scale}`);
+      // GTK 3 only accepts integer window scales. Keep this local to GTK
+      // helpers so Electron doesn't also inherit a second scale factor.
+      const gtk=Math.round(scale);
+      if (gtk>1) env.SLOPDIVE_GTK_SCALE=String(gtk);
+    }
   }
   // Keep the existing default for normal launches and disposable checks.
   if (!offline && !preview && session.SLOPDIVE_SIZE) {
